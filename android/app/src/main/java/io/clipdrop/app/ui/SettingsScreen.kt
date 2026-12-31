@@ -85,9 +85,9 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(SurfaceDark)
-                .border(1.dp, BorderDark, RoundedCornerShape(16.dp))
+                .border(1.dp, BorderDark, RoundedCornerShape(8.dp))
                 .padding(16.dp)
         ) {
             Row(
@@ -131,17 +131,16 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(SurfaceDark)
-                .border(1.dp, BorderDark, RoundedCornerShape(16.dp))
+                .border(1.dp, BorderDark, RoundedCornerShape(8.dp))
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "PAIRING DETAILS",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
+                text = "Pairing details",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = TextMuted
             )
 
@@ -202,17 +201,16 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(SurfaceDark)
-                .border(1.dp, BorderDark, RoundedCornerShape(16.dp))
+                .border(1.dp, BorderDark, RoundedCornerShape(8.dp))
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "DEVICE SETTINGS",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
+                text = "Device settings",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = TextMuted
             )
             OutlinedTextField(

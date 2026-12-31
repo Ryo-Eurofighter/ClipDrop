@@ -4,8 +4,7 @@ use crate::discovery::{discover_devices, DiscoveredDevice};
 use crate::sender::ping_device;
 use crate::state::SharedState;
 use eframe::egui::{
-    self, Color32, Frame, Margin, RichText, Rounding, ScrollArea, Stroke, Vec2,
-    ViewportCommand,
+    self, Color32, Frame, Margin, RichText, Rounding, ScrollArea, Stroke, Vec2, ViewportCommand,
 };
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
@@ -13,15 +12,26 @@ use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::Duration;
 
-const BG: Color32 = Color32::from_rgb(10, 10, 12);
-const SURFACE: Color32 = Color32::from_rgb(19, 19, 24);
-const SURFACE_2: Color32 = Color32::from_rgb(28, 28, 36);
-const BORDER: Color32 = Color32::from_rgb(42, 42, 54);
-const TEXT: Color32 = Color32::from_rgb(243, 243, 247);
-const MUTED: Color32 = Color32::from_rgb(139, 139, 153);
-const ACCENT: Color32 = Color32::from_rgb(239, 68, 68);
-const OK: Color32 = Color32::from_rgb(34, 197, 94);
-const WARN: Color32 = Color32::from_rgb(245, 158, 11);
+// Muted graphite desktop palette (no neon / pure-black SaaS look)
+const BG: Color32 = Color32::from_rgb(24, 25, 28);
+const SIDEBAR: Color32 = Color32::from_rgb(20, 21, 24);
+const PANEL: Color32 = Color32::from_rgb(32, 34, 38);
+const INPUT_BG: Color32 = Color32::from_rgb(18, 19, 22);
+const BORDER: Color32 = Color32::from_rgb(45, 48, 54);
+const TEXT: Color32 = Color32::from_rgb(230, 232, 236);
+const MUTED: Color32 = Color32::from_rgb(144, 150, 162);
+const ACCENT: Color32 = Color32::from_rgb(79, 140, 255);
+const OK: Color32 = Color32::from_rgb(63, 185, 128);
+const WARN: Color32 = Color32::from_rgb(217, 165, 64);
+const ERR: Color32 = Color32::from_rgb(220, 96, 96);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Folders,
+    Device,
+    Activity,
+    General,
+}
 
 enum BgResult {
     Devices(Vec<DiscoveredDevice>),
@@ -31,6 +41,7 @@ enum BgResult {
 pub struct ClipDropApp {
     state: Arc<SharedState>,
     draft: AppConfig,
+    tab: Tab,
     extensions_text: String,
     port_text: String,
     new_folder_text: String,
@@ -64,6 +75,7 @@ impl ClipDropApp {
         Self {
             state,
             draft,
+            tab: Tab::Folders,
             extensions_text,
             port_text,
             new_folder_text: String::new(),
@@ -92,7 +104,7 @@ impl ClipDropApp {
             .collect();
 
         if let Err(e) = set_autostart(self.draft.autostart) {
-            self.status_msg = Some((format!("Autostart warning: {e}"), false));
+            self.status_msg = Some((format!("Autostart error: {e}"), false));
         }
 
         match self.draft.save() {
@@ -101,7 +113,7 @@ impl ClipDropApp {
                     *cfg = self.draft.clone();
                 }
                 self.state.bump_watcher();
-                self.status_msg = Some(("Settings saved & watcher updated".to_string(), true));
+                self.status_msg = Some(("Saved.".to_string(), true));
             }
             Err(e) => {
                 self.status_msg = Some((format!("Save failed: {e}"), false));
@@ -128,7 +140,7 @@ impl ClipDropApp {
 
     fn pick_multiple_folders(&mut self) {
         if let Some(paths) = rfd::FileDialog::new()
-            .set_title("Select folders to watch (NVIDIA, OBS, ShareX, etc.)")
+            .set_title("Choose folders to watch")
             .pick_folders()
         {
             let mut added = 0;
@@ -139,7 +151,7 @@ impl ClipDropApp {
             }
             if added > 0 {
                 self.save_config();
-                self.status_msg = Some((format!("Added {added} folder(s)"), true));
+                self.status_msg = Some((format!("Added {added} folder(s)."), true));
             }
         }
     }
@@ -154,9 +166,9 @@ impl ClipDropApp {
         }
         if added > 0 {
             self.save_config();
-            self.status_msg = Some((format!("Auto-detected {added} new folder(s)"), true));
+            self.status_msg = Some((format!("Found and added {added} folder(s)."), true));
         } else {
-            self.status_msg = Some(("No new standard clip folders found".to_string(), true));
+            self.status_msg = Some(("No new default folders found.".to_string(), true));
         }
     }
 
@@ -200,21 +212,363 @@ impl ClipDropApp {
                     let count = devs.len();
                     self.discovered = devs;
                     self.status_msg = if count == 0 {
-                        Some(("No phones found on LAN / VPN".to_string(), false))
+                        Some(("No devices responded on LAN.".to_string(), false))
                     } else {
-                        Some((format!("Found {count} device(s)"), true))
+                        Some((format!("Found {count} device(s)."), true))
                     };
                 }
                 BgResult::Ping(Ok(name)) => {
                     self.pinging = false;
-                    self.status_msg = Some((format!("Online: {name}"), true));
+                    self.status_msg = Some((format!("Connected: {name}"), true));
                 }
                 BgResult::Ping(Err(e)) => {
                     self.pinging = false;
-                    self.status_msg = Some((format!("Offline: {e}"), false));
+                    self.status_msg = Some((format!("Unreachable: {e}"), false));
                 }
             }
         }
+    }
+
+    fn draw_folders(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Watched folders").size(16.0).strong().color(TEXT));
+        ui.label(
+            RichText::new("New clips and screenshots in these folders are sent to your phone automatically.")
+                .size(12.0)
+                .color(MUTED),
+        );
+        ui.add_space(12.0);
+
+        ui.horizontal(|ui| {
+            if primary_button(ui, "Add folders...").clicked() {
+                self.pick_multiple_folders();
+            }
+            if ui.button("Auto-detect").clicked() {
+                self.auto_detect_folders();
+            }
+            if !self.selected_folders.is_empty()
+                && ui.button(format!("Remove selected ({})", self.selected_folders.len())).clicked()
+            {
+                let mut idx: Vec<usize> = self.selected_folders.drain().collect();
+                idx.sort_unstable_by(|a, b| b.cmp(a));
+                for i in idx {
+                    if i < self.draft.watch_folders.len() {
+                        self.draft.watch_folders.remove(i);
+                    }
+                }
+                self.save_config();
+            }
+        });
+
+        ui.add_space(10.0);
+
+        Frame::none()
+            .fill(INPUT_BG)
+            .stroke(Stroke::new(1.0_f32, BORDER))
+            .rounding(Rounding::same(5.0))
+            .inner_margin(Margin::same(6.0))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.set_min_height(180.0);
+
+                if self.draft.watch_folders.is_empty() {
+                    ui.add_space(64.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            RichText::new("No folders added yet.")
+                                .size(12.5)
+                                .color(MUTED),
+                        );
+                        ui.label(
+                            RichText::new("Click \"Add folders...\" to select NVIDIA, OBS, ShareX, etc.")
+                                .size(11.5)
+                                .color(MUTED),
+                        );
+                    });
+                } else {
+                    let mut remove_single: Option<usize> = None;
+                    ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                        for (i, folder) in self.draft.watch_folders.iter().enumerate() {
+                            ui.horizontal(|ui| {
+                                let mut checked = self.selected_folders.contains(&i);
+                                if ui.checkbox(&mut checked, "").changed() {
+                                    if checked {
+                                        self.selected_folders.insert(i);
+                                    } else {
+                                        self.selected_folders.remove(&i);
+                                    }
+                                }
+                                ui.label(RichText::new(folder).size(12.5).color(TEXT));
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui.small_button("Remove").clicked() {
+                                            remove_single = Some(i);
+                                        }
+                                    },
+                                );
+                            });
+                            if i + 1 < self.draft.watch_folders.len() {
+                                ui.separator();
+                            }
+                        }
+                    });
+                    if let Some(idx) = remove_single {
+                        self.draft.watch_folders.remove(idx);
+                        self.selected_folders.clear();
+                        self.save_config();
+                    }
+                }
+            });
+
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.new_folder_text)
+                    .hint_text("Paste folder path manually...")
+                    .desired_width(ui.available_width() - 62.0),
+            );
+            if ui.button("Add").clicked() {
+                let p = std::mem::take(&mut self.new_folder_text);
+                if self.add_folder_unique(p) {
+                    self.save_config();
+                }
+            }
+        });
+
+        ui.add_space(14.0);
+        ui.separator();
+        ui.add_space(10.0);
+
+        ui.checkbox(&mut self.draft.include_subdirectories, "Watch subfolders");
+        ui.add_space(6.0);
+        ui.label(RichText::new("File extensions").size(12.0).color(MUTED));
+        ui.add(
+            egui::TextEdit::singleline(&mut self.extensions_text)
+                .desired_width(f32::INFINITY),
+        );
+    }
+
+    fn draw_device(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Target phone").size(16.0).strong().color(TEXT));
+        ui.label(
+            RichText::new("Open ClipDrop on Android, enable Receiver, and enter the IP and PIN shown there.")
+                .size(12.0)
+                .color(MUTED),
+        );
+        ui.add_space(14.0);
+
+        egui::Grid::new("device_form")
+            .num_columns(2)
+            .spacing([14.0, 10.0])
+            .show(ui, |ui| {
+                ui.label(RichText::new("IP address").color(MUTED));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.draft.device_host)
+                        .hint_text("192.168.1.42")
+                        .desired_width(240.0),
+                );
+                ui.end_row();
+
+                ui.label(RichText::new("Port").color(MUTED));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.port_text)
+                        .desired_width(100.0),
+                );
+                ui.end_row();
+
+                ui.label(RichText::new("6-digit PIN").color(MUTED));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.draft.device_pin)
+                        .hint_text("482910")
+                        .desired_width(140.0),
+                );
+                ui.end_row();
+
+                ui.label(RichText::new("Label").color(MUTED));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.draft.device_name)
+                        .hint_text("Optional name")
+                        .desired_width(240.0),
+                );
+                ui.end_row();
+            });
+
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            let scan_lbl = if self.scanning { "Scanning..." } else { "Scan network" };
+            if ui.button(scan_lbl).clicked() {
+                self.start_scan();
+            }
+            let ping_lbl = if self.pinging { "Checking..." } else { "Test connection" };
+            if ui.button(ping_lbl).clicked() {
+                self.start_ping();
+            }
+            if primary_button(ui, "Save").clicked() {
+                self.save_config();
+            }
+        });
+
+        if !self.discovered.is_empty() {
+            ui.add_space(16.0);
+            ui.label(RichText::new("Found on network").size(12.0).strong().color(MUTED));
+            ui.add_space(6.0);
+            let mut picked: Option<DiscoveredDevice> = None;
+            Frame::none()
+                .fill(INPUT_BG)
+                .stroke(Stroke::new(1.0_f32, BORDER))
+                .rounding(Rounding::same(5.0))
+                .inner_margin(Margin::same(6.0))
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    for (i, d) in self.discovered.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&d.name).strong().color(TEXT));
+                            ui.label(
+                                RichText::new(format!("{}:{}", d.host, d.port))
+                                    .size(12.0)
+                                    .color(MUTED),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.small_button("Use").clicked() {
+                                        picked = Some(d.clone());
+                                    }
+                                },
+                            );
+                        });
+                        if i + 1 < self.discovered.len() {
+                            ui.separator();
+                        }
+                    }
+                });
+            if let Some(d) = picked {
+                self.draft.device_host = d.host;
+                self.draft.device_port = d.port;
+                self.port_text = d.port.to_string();
+                self.draft.device_name = d.name.clone();
+                self.status_msg = Some((
+                    format!("Selected {}. Enter PIN and click Save.", d.name),
+                    true,
+                ));
+            }
+        }
+    }
+
+    fn draw_activity(&mut self, ui: &mut egui::Ui) {
+        let sent = self.state.total_sent.load(Ordering::Relaxed);
+        let failed = self.state.total_failed.load(Ordering::Relaxed);
+
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Transfer log").size(16.0).strong().color(TEXT));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    RichText::new(format!("{sent} sent  ·  {failed} failed"))
+                        .size(12.0)
+                        .color(MUTED),
+                );
+            });
+        });
+        ui.add_space(10.0);
+
+        let history = self
+            .state
+            .history
+            .lock()
+            .map(|h| h.iter().cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+
+        Frame::none()
+            .fill(INPUT_BG)
+            .stroke(Stroke::new(1.0_f32, BORDER))
+            .rounding(Rounding::same(5.0))
+            .inner_margin(Margin::same(8.0))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.set_min_height(300.0);
+                if history.is_empty() {
+                    ui.add_space(120.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(RichText::new("Nothing sent yet.").color(MUTED));
+                    });
+                } else {
+                    ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
+                        for (i, item) in history.iter().enumerate() {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(&item.timestamp)
+                                        .size(11.5)
+                                        .color(MUTED),
+                                );
+                                let (st_txt, st_col) = if item.ok {
+                                    ("OK", OK)
+                                } else {
+                                    ("ERR", ERR)
+                                };
+                                ui.label(
+                                    RichText::new(st_txt)
+                                        .size(11.0)
+                                        .strong()
+                                        .color(st_col),
+                                );
+                                ui.label(RichText::new(&item.filename).size(12.5).color(TEXT));
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let tail = if item.ok {
+                                            fmt_bytes(item.bytes)
+                                        } else {
+                                            item.message.clone()
+                                        };
+                                        ui.label(
+                                            RichText::new(tail)
+                                                .size(11.5)
+                                                .color(if item.ok { MUTED } else { ERR }),
+                                        );
+                                    },
+                                );
+                            });
+                            if i + 1 < history.len() {
+                                ui.separator();
+                            }
+                        }
+                    });
+                }
+            });
+    }
+
+    fn draw_general(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("General").size(16.0).strong().color(TEXT));
+        ui.add_space(14.0);
+
+        ui.checkbox(
+            &mut self.draft.autostart,
+            "Start ClipDrop with Windows (minimized to tray)",
+        );
+        ui.add_space(6.0);
+        ui.checkbox(&mut self.draft.paused, "Pause folder watching");
+
+        ui.add_space(14.0);
+        if primary_button(ui, "Apply & Save").clicked() {
+            self.save_config();
+        }
+
+        ui.add_space(20.0);
+        ui.separator();
+        ui.add_space(10.0);
+
+        ui.label(RichText::new("Config file").size(12.0).color(MUTED));
+        ui.label(
+            RichText::new(AppConfig::config_path().to_string_lossy().to_string())
+                .size(11.5)
+                .color(TEXT),
+        );
+        ui.add_space(8.0);
+        ui.label(
+            RichText::new("Closing this window hides ClipDrop to the system tray. Right-click the tray icon to quit.")
+                .size(11.5)
+                .color(MUTED),
+        );
     }
 }
 
@@ -236,7 +590,6 @@ impl eframe::App for ClipDropApp {
             ctx.send_viewport_cmd(ViewportCommand::Focus);
         }
 
-        // Intercept close button -> minimize to tray instead of quitting
         if ctx.input(|i| i.viewport().close_requested())
             && !self.state.should_quit.load(Ordering::Relaxed)
         {
@@ -245,7 +598,6 @@ impl eframe::App for ClipDropApp {
             return;
         }
 
-        // Sync paused state in case tray toggled it
         if let Ok(cfg) = self.state.config.lock() {
             if cfg.paused != self.draft.paused {
                 self.draft.paused = cfg.paused;
@@ -254,368 +606,140 @@ impl eframe::App for ClipDropApp {
 
         self.poll_background();
 
-        egui::CentralPanel::default()
-            .frame(Frame::none().fill(BG).inner_margin(Margin::same(18.0)))
+        // Bottom status bar (classic native desktop app feel)
+        egui::TopBottomPanel::bottom("status_bar")
+            .frame(
+                Frame::none()
+                    .fill(SIDEBAR)
+                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .inner_margin(Margin::symmetric(12.0, 5.0)),
+            )
             .show(ctx, |ui| {
-                // Header
                 ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
-                    ui.painter().circle_filled(rect.center(), 5.5, ACCENT);
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("ClipDrop").size(20.0).strong().color(TEXT));
+                    let active = self.state.active_file.lock().ok().and_then(|a| a.clone());
+                    let (dot_col, state_txt) = if active.is_some() {
+                        (ACCENT, format!("Sending {}...", active.unwrap()))
+                    } else if self.draft.paused {
+                        (WARN, "Paused".to_string())
+                    } else {
+                        (OK, format!("Watching {} folder(s)", self.draft.watch_folders.len()))
+                    };
+
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
+                    ui.painter().circle_filled(r.center(), 3.5, dot_col);
+                    ui.label(RichText::new(state_txt).size(11.5).color(MUTED));
+
+                    if let Some((ref msg, ok)) = self.status_msg {
+                        ui.separator();
                         ui.label(
-                            RichText::new("Native clip & screenshot streamer for Android")
+                            RichText::new(msg)
+                                .size(11.5)
+                                .color(if ok { TEXT } else { ERR }),
+                        );
+                    }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let sent = self.state.total_sent.load(Ordering::Relaxed);
+                        let target = if self.draft.device_host.is_empty() {
+                            "No device set".to_string()
+                        } else {
+                            format!("{}:{}", self.draft.device_host, self.port_text)
+                        };
+                        ui.label(
+                            RichText::new(format!("{target}  |  {sent} sent"))
                                 .size(11.5)
                                 .color(MUTED),
                         );
                     });
-
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add(
-                                egui::Button::new(RichText::new("Save").strong().color(Color32::WHITE))
-                                    .fill(ACCENT)
-                                    .rounding(Rounding::same(8.0)),
-                            )
-                            .clicked()
-                        {
-                            self.save_config();
-                        }
-
-                        let pause_label = if self.draft.paused { "Resume" } else { "Pause" };
-                        if ui
-                            .add(
-                                egui::Button::new(pause_label)
-                                    .fill(SURFACE_2)
-                                    .stroke(Stroke::new(1.0_f32, BORDER))
-                                    .rounding(Rounding::same(8.0)),
-                            )
-                            .clicked()
-                        {
-                            self.draft.paused = !self.draft.paused;
-                            let _ = self.draft.save();
-                            if let Ok(mut cfg) = self.state.config.lock() {
-                                cfg.paused = self.draft.paused;
-                            }
-                        }
-
-                        let status_color = if self.draft.paused { WARN } else { OK };
-                        let status_text = if self.draft.paused { "Paused" } else { "Watching" };
-                        Frame::none()
-                            .fill(SURFACE)
-                            .stroke(Stroke::new(1.0_f32, BORDER))
-                            .rounding(Rounding::same(20.0))
-                            .inner_margin(Margin::symmetric(10.0, 5.0))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    let (r, _) = ui
-                                        .allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
-                                    ui.painter().circle_filled(r.center(), 4.0, status_color);
-                                    ui.label(RichText::new(status_text).size(12.0).strong().color(TEXT));
-                                });
-                            });
-                    });
                 });
+            });
 
-                ui.add_space(10.0);
+        // Left sidebar navigation
+        egui::SidePanel::left("sidebar")
+            .resizable(false)
+            .exact_width(156.0)
+            .frame(
+                Frame::none()
+                    .fill(SIDEBAR)
+                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .inner_margin(Margin::same(10.0)),
+            )
+            .show(ctx, |ui| {
+                ui.add_space(4.0);
+                ui.label(RichText::new("ClipDrop").size(16.0).strong().color(TEXT));
+                ui.label(RichText::new("v1.2.0").size(11.0).color(MUTED));
+                ui.add_space(16.0);
 
-                if let Some(active) = self.state.active_file.lock().ok().and_then(|a| a.clone()) {
-                    Frame::none()
-                        .fill(Color32::from_rgba_unmultiplied(239, 68, 68, 35))
-                        .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(239, 68, 68, 90)))
-                        .rounding(Rounding::same(10.0))
-                        .inner_margin(Margin::symmetric(12.0, 7.0))
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(format!("Streaming: {active}")).color(TEXT));
-                        });
-                    ui.add_space(8.0);
-                }
+                nav_item(ui, &mut self.tab, Tab::Folders, "Folders");
+                nav_item(ui, &mut self.tab, Tab::Device, "Device");
+                nav_item(ui, &mut self.tab, Tab::Activity, "Activity");
+                nav_item(ui, &mut self.tab, Tab::General, "General");
 
-                if let Some((ref msg, ok)) = self.status_msg {
-                    ui.label(
-                        RichText::new(msg)
-                            .size(12.0)
-                            .color(if ok { OK } else { ACCENT }),
-                    );
-                    ui.add_space(6.0);
-                }
-
-                ScrollArea::vertical().show(ui, |ui| {
-                    ui.columns(2, |cols| {
-                        // LEFT: Watch Folders
-                        card(&mut cols[0], "WATCH FOLDERS", |ui| {
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            RichText::new("+ Add Folders...").strong().color(TEXT),
-                                        )
-                                        .fill(ACCENT.linear_multiply(0.85))
-                                        .rounding(Rounding::same(8.0)),
-                                    )
-                                    .clicked()
-                                {
-                                    self.pick_multiple_folders();
-                                }
-                                if ui.button("Auto-detect").clicked() {
-                                    self.auto_detect_folders();
-                                }
-                                if !self.selected_folders.is_empty()
-                                    && ui.button(format!("Remove ({})", self.selected_folders.len())).clicked()
-                                {
-                                    let mut idx: Vec<usize> =
-                                        self.selected_folders.drain().collect();
-                                    idx.sort_unstable_by(|a, b| b.cmp(a));
-                                    for i in idx {
-                                        if i < self.draft.watch_folders.len() {
-                                            self.draft.watch_folders.remove(i);
-                                        }
-                                    }
-                                    self.save_config();
-                                }
-                            });
-
-                            ui.add_space(8.0);
-
-                            if self.draft.watch_folders.is_empty() {
-                                ui.label(
-                                    RichText::new("No folders selected yet. Click \"+ Add Folders...\" to pick NVIDIA, OBS, ShareX, etc.")
-                                        .size(12.0)
-                                        .color(MUTED),
-                                );
-                            } else {
-                                let mut remove_single: Option<usize> = None;
-                                for (i, folder) in self.draft.watch_folders.iter().enumerate() {
-                                    Frame::none()
-                                        .fill(SURFACE_2)
-                                        .stroke(Stroke::new(1.0_f32, BORDER))
-                                        .rounding(Rounding::same(8.0))
-                                        .inner_margin(Margin::symmetric(8.0, 5.0))
-                                        .show(ui, |ui| {
-                                            ui.horizontal(|ui| {
-                                                let mut checked = self.selected_folders.contains(&i);
-                                                if ui.checkbox(&mut checked, "").changed() {
-                                                    if checked {
-                                                        self.selected_folders.insert(i);
-                                                    } else {
-                                                        self.selected_folders.remove(&i);
-                                                    }
-                                                }
-                                                ui.label(RichText::new(folder).size(12.0).color(TEXT));
-                                                ui.with_layout(
-                                                    egui::Layout::right_to_left(egui::Align::Center),
-                                                    |ui| {
-                                                        if ui.small_button("×").clicked() {
-                                                            remove_single = Some(i);
-                                                        }
-                                                    },
-                                                );
-                                            });
-                                        });
-                                    ui.add_space(4.0);
-                                }
-                                if let Some(idx) = remove_single {
-                                    self.draft.watch_folders.remove(idx);
-                                    self.selected_folders.clear();
-                                    self.save_config();
-                                }
-                            }
-
-                            ui.add_space(6.0);
-                            ui.horizontal(|ui| {
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut self.new_folder_text)
-                                        .hint_text("Or paste folder path...")
-                                        .desired_width(ui.available_width() - 56.0),
-                                );
-                                if ui.button("Add").clicked() {
-                                    let p = std::mem::take(&mut self.new_folder_text);
-                                    if self.add_folder_unique(p) {
-                                        self.save_config();
-                                    }
-                                }
-                            });
-
-                            ui.add_space(8.0);
-                            ui.label(RichText::new("Extensions").size(11.5).color(MUTED));
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.extensions_text)
-                                    .desired_width(f32::INFINITY),
-                            );
-                            ui.add_space(6.0);
-                            ui.checkbox(&mut self.draft.include_subdirectories, "Include subfolders");
-                            ui.checkbox(&mut self.draft.autostart, "Start with Windows (minimized to tray)");
-                        });
-
-                        // RIGHT: Android Device
-                        card(&mut cols[1], "ANDROID DEVICE", |ui| {
-                            ui.horizontal(|ui| {
-                                ui.vertical(|ui| {
-                                    ui.label(RichText::new("Device IP (LAN / VPN)").size(11.5).color(MUTED));
-                                    ui.add(
-                                        egui::TextEdit::singleline(&mut self.draft.device_host)
-                                            .hint_text("192.168.1.42")
-                                            .desired_width(180.0),
-                                    );
-                                });
-                                ui.vertical(|ui| {
-                                    ui.label(RichText::new("Port").size(11.5).color(MUTED));
-                                    ui.add(
-                                        egui::TextEdit::singleline(&mut self.port_text)
-                                            .desired_width(80.0),
-                                    );
-                                });
-                            });
-                            ui.add_space(6.0);
-                            ui.label(RichText::new("6-Digit PIN (from ClipDrop Android app)").size(11.5).color(MUTED));
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.draft.device_pin)
-                                    .hint_text("e.g. 482910")
-                                    .desired_width(f32::INFINITY),
-                            );
-                            ui.add_space(6.0);
-                            ui.label(RichText::new("Device Label (optional)").size(11.5).color(MUTED));
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.draft.device_name)
-                                    .hint_text("My Phone")
-                                    .desired_width(f32::INFINITY),
-                            );
-
-                            ui.add_space(10.0);
-                            ui.horizontal(|ui| {
-                                let scan_lbl = if self.scanning { "Scanning..." } else { "Scan LAN" };
-                                if ui.button(scan_lbl).clicked() {
-                                    self.start_scan();
-                                }
-                                let ping_lbl = if self.pinging { "Pinging..." } else { "Test Connection" };
-                                if ui.button(ping_lbl).clicked() {
-                                    self.start_ping();
-                                }
-                            });
-
-                            if !self.discovered.is_empty() {
-                                ui.add_space(8.0);
-                                let mut picked: Option<DiscoveredDevice> = None;
-                                for d in &self.discovered {
-                                    if ui
-                                        .button(format!("{}  ({}:{})", d.name, d.host, d.port))
-                                        .clicked()
-                                    {
-                                        picked = Some(d.clone());
-                                    }
-                                }
-                                if let Some(d) = picked {
-                                    self.draft.device_host = d.host;
-                                    self.draft.device_port = d.port;
-                                    self.port_text = d.port.to_string();
-                                    self.draft.device_name = d.name.clone();
-                                    self.status_msg = Some((
-                                        format!("Selected {d_name} — enter PIN and click Save", d_name = d.name),
-                                        true,
-                                    ));
-                                }
-                            }
-                        });
-                    });
-
-                    ui.add_space(14.0);
-
-                    // Activity Card
-                    card(ui, "TRANSFER ACTIVITY", |ui| {
-                        let sent = self.state.total_sent.load(Ordering::Relaxed);
-                        let failed = self.state.total_failed.load(Ordering::Relaxed);
-                        let folders = self.draft.watch_folders.len();
-                        ui.horizontal(|ui| {
-                            stat_box(ui, "Delivered", &sent.to_string(), OK);
-                            stat_box(ui, "Failed", &failed.to_string(), if failed > 0 { ACCENT } else { TEXT });
-                            stat_box(ui, "Folders", &folders.to_string(), TEXT);
-                        });
-                        ui.add_space(10.0);
-
-                        let history = self
-                            .state
-                            .history
-                            .lock()
-                            .map(|h| h.iter().cloned().collect::<Vec<_>>())
-                            .unwrap_or_default();
-
-                        if history.is_empty() {
-                            ui.label(
-                                RichText::new("No transfers yet. Save a clip or screenshot to send it automatically.")
-                                    .size(12.0)
-                                    .color(MUTED),
-                            );
-                        } else {
-                            for item in history.iter().take(25) {
-                                let border = if item.ok {
-                                    BORDER
-                                } else {
-                                    Color32::from_rgba_unmultiplied(239, 68, 68, 120)
-                                };
-                                Frame::none()
-                                    .fill(SURFACE_2)
-                                    .stroke(Stroke::new(1.0_f32, border))
-                                    .rounding(Rounding::same(8.0))
-                                    .inner_margin(Margin::symmetric(10.0, 6.0))
-                                    .show(ui, |ui| {
-                                        ui.horizontal(|ui| {
-                                            ui.vertical(|ui| {
-                                                ui.label(RichText::new(&item.filename).strong().color(TEXT));
-                                                let meta = if item.ok {
-                                                    format!("{} · {} · {}", item.timestamp, fmt_bytes(item.bytes), item.message)
-                                                } else {
-                                                    format!("{} · {}", item.timestamp, item.message)
-                                                };
-                                                ui.label(RichText::new(meta).size(11.0).color(MUTED));
-                                            });
-                                            ui.with_layout(
-                                                egui::Layout::right_to_left(egui::Align::Center),
-                                                |ui| {
-                                                    let (lbl, col) = if item.ok {
-                                                        ("OK", OK)
-                                                    } else {
-                                                        ("FAIL", ACCENT)
-                                                    };
-                                                    ui.label(RichText::new(lbl).size(11.0).strong().color(col));
-                                                },
-                                            );
-                                        });
-                                    });
-                                ui.add_space(4.0);
-                            }
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    ui.add_space(4.0);
+                    let pause_lbl = if self.draft.paused { "Resume" } else { "Pause" };
+                    if ui
+                        .add_sized([ui.available_width(), 28.0], egui::Button::new(pause_lbl))
+                        .clicked()
+                    {
+                        self.draft.paused = !self.draft.paused;
+                        let _ = self.draft.save();
+                        if let Ok(mut cfg) = self.state.config.lock() {
+                            cfg.paused = self.draft.paused;
                         }
-                    });
+                    }
+                    ui.add_space(4.0);
+                    if ui
+                        .add_sized(
+                            [ui.available_width(), 28.0],
+                            egui::Button::new(RichText::new("Save").color(Color32::WHITE))
+                                .fill(ACCENT),
+                        )
+                        .clicked()
+                    {
+                        self.save_config();
+                    }
                 });
+            });
+
+        // Main content area
+        egui::CentralPanel::default()
+            .frame(Frame::none().fill(BG).inner_margin(Margin::same(20.0)))
+            .show(ctx, |ui| match self.tab {
+                Tab::Folders => self.draw_folders(ui),
+                Tab::Device => self.draw_device(ui),
+                Tab::Activity => self.draw_activity(ui),
+                Tab::General => self.draw_general(ui),
             });
     }
 }
 
-fn card(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut egui::Ui)) {
-    Frame::none()
-        .fill(SURFACE)
-        .stroke(Stroke::new(1.0_f32, BORDER))
-        .rounding(Rounding::same(14.0))
-        .inner_margin(Margin::same(14.0))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.label(RichText::new(title).size(11.0).strong().color(MUTED));
-            ui.add_space(8.0);
-            add_contents(ui);
-        });
+fn nav_item(ui: &mut egui::Ui, current: &mut Tab, tab: Tab, label: &str) {
+    let selected = *current == tab;
+    let fill = if selected { PANEL } else { Color32::TRANSPARENT };
+    let text_col = if selected { TEXT } else { MUTED };
+    let btn = egui::Button::new(RichText::new(label).size(13.0).color(text_col))
+        .fill(fill)
+        .stroke(if selected {
+            Stroke::new(1.0_f32, BORDER)
+        } else {
+            Stroke::NONE
+        })
+        .rounding(Rounding::same(5.0))
+        .min_size(Vec2::new(ui.available_width(), 32.0));
+
+    if ui.add(btn).clicked() {
+        *current = tab;
+    }
+    ui.add_space(3.0);
 }
 
-fn stat_box(ui: &mut egui::Ui, label: &str, value: &str, color: Color32) {
-    Frame::none()
-        .fill(SURFACE_2)
-        .stroke(Stroke::new(1.0_f32, BORDER))
-        .rounding(Rounding::same(10.0))
-        .inner_margin(Margin::symmetric(14.0, 8.0))
-        .show(ui, |ui| {
-            ui.vertical(|ui| {
-                ui.label(RichText::new(value).size(18.0).strong().color(color));
-                ui.label(RichText::new(label).size(10.5).color(MUTED));
-            });
-        });
+fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new(RichText::new(label).color(Color32::WHITE))
+            .fill(ACCENT)
+            .rounding(Rounding::same(4.0)),
+    )
 }
 
 fn fmt_bytes(b: u64) -> String {
@@ -631,15 +755,18 @@ fn fmt_bytes(b: u64) -> String {
 fn apply_theme(ctx: &egui::Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = BG;
-    visuals.window_fill = SURFACE;
-    visuals.extreme_bg_color = SURFACE_2;
-    visuals.widgets.noninteractive.bg_fill = SURFACE;
+    visuals.window_fill = PANEL;
+    visuals.extreme_bg_color = INPUT_BG;
+    visuals.widgets.noninteractive.bg_fill = PANEL;
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT);
-    visuals.widgets.inactive.bg_fill = SURFACE_2;
-    visuals.widgets.inactive.weak_bg_fill = SURFACE_2;
+    visuals.widgets.inactive.bg_fill = PANEL;
+    visuals.widgets.inactive.weak_bg_fill = PANEL;
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(38, 38, 48);
+    visuals.widgets.inactive.rounding = Rounding::same(4.0);
+    visuals.widgets.hovered.bg_fill = Color32::from_rgb(44, 47, 54);
+    visuals.widgets.hovered.rounding = Rounding::same(4.0);
     visuals.widgets.active.bg_fill = ACCENT;
-    visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(239, 68, 68, 90);
+    visuals.widgets.active.rounding = Rounding::same(4.0);
+    visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(79, 140, 255, 85);
     ctx.set_visuals(visuals);
 }

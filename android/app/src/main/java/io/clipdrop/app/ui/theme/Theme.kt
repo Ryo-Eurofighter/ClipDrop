@@ -5,14 +5,16 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val BgDark = Color(0xFF0A0A0C)
-val SurfaceDark = Color(0xFF131318)
-val SurfaceVariantDark = Color(0xFF1C1C24)
-val BorderDark = Color(0xFF282834)
-val AccentRed = Color(0xFFEF4444)
-val OkGreen = Color(0xFF22C55E)
-val TextPrimary = Color(0xFFF3F3F7)
-val TextMuted = Color(0xFF8B8B99)
+// Muted graphite palette matching the Windows desktop app
+val BgDark = Color(0xFF18191C)
+val SurfaceDark = Color(0xFF202226)
+val SurfaceVariantDark = Color(0xFF141518)
+val BorderDark = Color(0xFF2D3036)
+val AccentRed = Color(0xFF4F8CFF) // calm steel-blue primary accent
+val OkGreen = Color(0xFF3FB980)
+val DangerRed = Color(0xFFDC6060)
+val TextPrimary = Color(0xFFE6E8EC)
+val TextMuted = Color(0xFF9096A2)
 
 private val ClipDropColors = darkColorScheme(
     primary = AccentRed,

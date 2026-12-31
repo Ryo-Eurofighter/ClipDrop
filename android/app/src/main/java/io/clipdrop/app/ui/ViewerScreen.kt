@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import io.clipdrop.app.data.ClipItem
-import io.clipdrop.app.ui.theme.AccentRed
+import io.clipdrop.app.ui.theme.DangerRed
 import io.clipdrop.app.ui.theme.TextMuted
 import io.clipdrop.app.ui.theme.TextPrimary
 
@@ -94,7 +94,7 @@ fun ViewerScreen(
                     Icon(Icons.Default.Share, contentDescription = "Share", tint = TextPrimary)
                 }
                 IconButton(onClick = { onDelete(item) }) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = AccentRed)
+                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = DangerRed)
                 }
             }
         }

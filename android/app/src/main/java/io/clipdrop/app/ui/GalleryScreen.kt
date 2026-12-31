@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import io.clipdrop.app.data.ClipItem
 import io.clipdrop.app.ui.theme.AccentRed
+import io.clipdrop.app.ui.theme.DangerRed
 import io.clipdrop.app.ui.theme.SurfaceDark
 import io.clipdrop.app.ui.theme.SurfaceVariantDark
 import io.clipdrop.app.ui.theme.TextMuted
@@ -109,7 +110,7 @@ fun GalleryScreen(
                         Icon(
                             Icons.Default.DeleteSweep,
                             contentDescription = "Clear all",
-                            tint = AccentRed
+                            tint = DangerRed
                         )
                     }
                 }
@@ -194,7 +195,7 @@ fun GalleryScreen(
                         onClearAll()
                     }
                 ) {
-                    Text("Delete All", color = AccentRed, fontWeight = FontWeight.Bold)
+                    Text("Delete All", color = DangerRed, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -211,7 +212,7 @@ private fun ClipTile(item: ClipItem, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(SurfaceDark)
             .clickable(onClick = onClick)
     ) {
