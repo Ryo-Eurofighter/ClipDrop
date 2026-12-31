@@ -1,44 +1,43 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod app;
 mod autostart;
 mod config;
 mod discovery;
 mod sender;
 mod state;
 mod tray;
-mod ui;
 mod watcher;
 
+use app::ClipDropApp;
 use config::AppConfig;
+use eframe::egui;
 use state::SharedState;
-use std::sync::atomic::Ordering;
-use std::thread;
-use std::time::Duration;
 
-fn main() {
+fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let start_minimized = args.iter().any(|a| a == "--minimized");
 
     let mut cfg = AppConfig::load();
     cfg.autostart = autostart::is_autostart_enabled();
-    let should_open = !start_minimized && cfg.open_dashboard_on_start;
 
     let state = SharedState::new(cfg);
 
-    let ui_state = state.clone();
-    thread::spawn(move || {
-        ui::start_ui_server(ui_state);
-    });
-
-    // Wait briefly so ui_port reflects the actual bound port
-    thread::sleep(Duration::from_millis(120));
-
     watcher::start_watcher_loop(state.clone());
+    tray::spawn_tray_thread(state.clone());
 
-    if should_open {
-        let port = state.ui_port.load(Ordering::Relaxed);
-        let _ = open::that(format!("http://127.0.0.1:{port}"));
-    }
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("ClipDrop")
+            .with_inner_size([860.0, 620.0])
+            .with_min_inner_size([680.0, 460.0]),
+        ..Default::default()
+    };
 
-    tray::run_tray(state);
+    let app_state = state.clone();
+    eframe::run_native(
+        "ClipDrop",
+        options,
+        Box::new(move |cc| Ok(Box::new(ClipDropApp::new(cc, app_state, start_minimized)))),
+    )
 }

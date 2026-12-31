@@ -1,31 +1,19 @@
 use crate::config::AppConfig;
 use chrono::Local;
-use serde::Serialize;
+use eframe::egui;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-const MAX_HISTORY: usize = 60;
+const MAX_HISTORY: usize = 80;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct TransferRecord {
     pub timestamp: String,
     pub filename: String,
-    pub path: String,
     pub bytes: u64,
     pub ok: bool,
     pub message: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct StatusSnapshot {
-    pub config: AppConfig,
-    pub history: Vec<TransferRecord>,
-    pub active_file: Option<String>,
-    pub total_sent: u64,
-    pub total_failed: u64,
-    pub ui_port: u16,
-    pub watcher_version: u64,
 }
 
 pub struct SharedState {
@@ -36,12 +24,12 @@ pub struct SharedState {
     pub total_failed: AtomicU64,
     pub watcher_version: AtomicU64,
     pub should_quit: AtomicBool,
-    pub ui_port: AtomicU64,
+    pub show_window_requested: AtomicBool,
+    pub egui_ctx: Mutex<Option<egui::Context>>,
 }
 
 impl SharedState {
     pub fn new(config: AppConfig) -> Arc<Self> {
-        let port = config.ui_port as u64;
         Arc::new(Self {
             config: Mutex::new(config),
             history: Mutex::new(VecDeque::with_capacity(MAX_HISTORY)),
@@ -50,11 +38,30 @@ impl SharedState {
             total_failed: AtomicU64::new(0),
             watcher_version: AtomicU64::new(1),
             should_quit: AtomicBool::new(false),
-            ui_port: AtomicU64::new(port),
+            show_window_requested: AtomicBool::new(false),
+            egui_ctx: Mutex::new(None),
         })
     }
 
-    pub fn record(&self, filename: String, path: String, bytes: u64, ok: bool, message: String) {
+    pub fn request_repaint(&self) {
+        if let Ok(guard) = self.egui_ctx.lock() {
+            if let Some(ctx) = guard.as_ref() {
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    pub fn request_show_window(&self) {
+        self.show_window_requested.store(true, Ordering::Relaxed);
+        self.request_repaint();
+    }
+
+    pub fn request_quit(&self) {
+        self.should_quit.store(true, Ordering::Relaxed);
+        self.request_repaint();
+    }
+
+    pub fn record(&self, filename: String, _path: String, bytes: u64, ok: bool, message: String) {
         if ok {
             self.total_sent.fetch_add(1, Ordering::Relaxed);
         } else {
@@ -63,7 +70,6 @@ impl SharedState {
         let rec = TransferRecord {
             timestamp: Local::now().format("%H:%M:%S").to_string(),
             filename,
-            path,
             bytes,
             ok,
             message,
@@ -74,34 +80,17 @@ impl SharedState {
             }
             h.push_front(rec);
         }
+        self.request_repaint();
     }
 
     pub fn set_active(&self, name: Option<String>) {
         if let Ok(mut a) = self.active_file.lock() {
             *a = name;
         }
+        self.request_repaint();
     }
 
     pub fn bump_watcher(&self) {
         self.watcher_version.fetch_add(1, Ordering::Relaxed);
-    }
-
-    pub fn snapshot(&self) -> StatusSnapshot {
-        let config = self.config.lock().map(|c| c.clone()).unwrap_or_default();
-        let history = self
-            .history
-            .lock()
-            .map(|h| h.iter().cloned().collect())
-            .unwrap_or_default();
-        let active_file = self.active_file.lock().ok().and_then(|a| a.clone());
-        StatusSnapshot {
-            config,
-            history,
-            active_file,
-            total_sent: self.total_sent.load(Ordering::Relaxed),
-            total_failed: self.total_failed.load(Ordering::Relaxed),
-            ui_port: self.ui_port.load(Ordering::Relaxed) as u16,
-            watcher_version: self.watcher_version.load(Ordering::Relaxed),
-        }
     }
 }

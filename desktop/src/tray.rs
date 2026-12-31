@@ -4,7 +4,6 @@ pub mod imp {
     use std::ffi::OsStr;
     use std::iter::once;
     use std::os::windows::ffi::OsStrExt;
-    use std::sync::atomic::Ordering;
     use std::sync::Arc;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -17,7 +16,7 @@ pub mod imp {
         PostQuitMessage, RegisterClassW, SetForegroundWindow, TrackPopupMenu, TranslateMessage,
         CW_USEDEFAULT, IDI_APPLICATION, MF_CHECKED, MF_SEPARATOR, MF_STRING, MSG,
         TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, WM_APP, WM_COMMAND, WM_DESTROY,
-        WM_RBUTTONUP, WM_LBUTTONDBLCLK, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+        WM_LBUTTONDBLCLK, WM_RBUTTONUP, WNDCLASSW, WS_OVERLAPPEDWINDOW,
     };
 
     const WM_TRAYICON: u32 = WM_APP + 1;
@@ -42,22 +41,19 @@ pub mod imp {
                 let event = (lparam & 0xFFFF) as u32;
                 if event == WM_LBUTTONDBLCLK {
                     if !GLOBAL_STATE.is_null() {
-                        let st = &*GLOBAL_STATE;
-                        let port = st.ui_port.load(Ordering::Relaxed);
-                        let _ = open::that(format!("http://127.0.0.1:{port}"));
+                        (*GLOBAL_STATE).request_show_window();
                     }
                     return 0;
                 }
                 if event == WM_RBUTTONUP {
                     let hmenu = CreatePopupMenu();
                     let paused = if !GLOBAL_STATE.is_null() {
-                        let st = &*GLOBAL_STATE;
-                        st.config.lock().map(|c| c.paused).unwrap_or(false)
+                        (*GLOBAL_STATE).config.lock().map(|c| c.paused).unwrap_or(false)
                     } else {
                         false
                     };
 
-                    let open_txt = to_wide("Open Dashboard");
+                    let open_txt = to_wide("Open ClipDrop");
                     let pause_txt = to_wide("Pause Watching");
                     let quit_txt = to_wide("Quit ClipDrop");
 
@@ -92,18 +88,16 @@ pub mod imp {
                 if !GLOBAL_STATE.is_null() {
                     let st = &*GLOBAL_STATE;
                     match id {
-                        ID_OPEN => {
-                            let port = st.ui_port.load(Ordering::Relaxed);
-                            let _ = open::that(format!("http://127.0.0.1:{port}"));
-                        }
+                        ID_OPEN => st.request_show_window(),
                         ID_PAUSE => {
                             if let Ok(mut cfg) = st.config.lock() {
                                 cfg.paused = !cfg.paused;
                                 let _ = cfg.save();
                             }
+                            st.request_repaint();
                         }
                         ID_QUIT => {
-                            st.should_quit.store(true, Ordering::Relaxed);
+                            st.request_quit();
                             DestroyWindow(hwnd);
                         }
                         _ => {}
@@ -120,8 +114,8 @@ pub mod imp {
         DefWindowProcW(hwnd, msg, wparam, lparam)
     }
 
-    pub fn run_tray(state: Arc<SharedState>) {
-        unsafe {
+    pub fn spawn_tray_thread(state: Arc<SharedState>) {
+        std::thread::spawn(move || unsafe {
             GLOBAL_STATE = Arc::as_ptr(&state);
 
             let hinstance = GetModuleHandleW(std::ptr::null());
@@ -140,7 +134,7 @@ pub mod imp {
             };
             RegisterClassW(&wc);
 
-            let window_title = to_wide("ClipDrop");
+            let window_title = to_wide("ClipDropTray");
             let hwnd = CreateWindowExW(
                 0,
                 class_name.as_ptr(),
@@ -164,7 +158,7 @@ pub mod imp {
             nid.uCallbackMessage = WM_TRAYICON;
             nid.hIcon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
 
-            let tip = to_wide("ClipDrop — Streaming clips to Android");
+            let tip = to_wide("ClipDrop — Double-click to open");
             let copy_len = tip.len().min(nid.szTip.len());
             nid.szTip[..copy_len].copy_from_slice(&tip[..copy_len]);
 
@@ -178,22 +172,16 @@ pub mod imp {
 
             Shell_NotifyIconW(NIM_DELETE, &nid);
             GLOBAL_STATE = std::ptr::null();
-        }
+        });
     }
 }
 
 #[cfg(not(windows))]
 pub mod imp {
     use crate::state::SharedState;
-    use std::sync::atomic::Ordering;
     use std::sync::Arc;
-    use std::time::Duration;
 
-    pub fn run_tray(state: Arc<SharedState>) {
-        while !state.should_quit.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_millis(500));
-        }
-    }
+    pub fn spawn_tray_thread(_state: Arc<SharedState>) {}
 }
 
-pub use imp::run_tray;
+pub use imp::spawn_tray_thread;

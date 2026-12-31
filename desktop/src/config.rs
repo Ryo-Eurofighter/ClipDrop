@@ -8,43 +8,90 @@ pub const DEFAULT_EXTENSIONS: &[&str] = &[
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
+    #[serde(default)]
     pub watch_folders: Vec<String>,
+    #[serde(default)]
     pub device_host: String,
+    #[serde(default = "default_port")]
     pub device_port: u16,
+    #[serde(default)]
     pub device_pin: String,
+    #[serde(default)]
     pub device_name: String,
+    #[serde(default = "default_extensions")]
     pub extensions: Vec<String>,
+    #[serde(default)]
     pub paused: bool,
+    #[serde(default)]
     pub autostart: bool,
-    pub ui_port: u16,
-    pub open_dashboard_on_start: bool,
+    #[serde(default = "default_true")]
     pub include_subdirectories: bool,
+    #[serde(default = "default_retries")]
     pub max_retries: u32,
+}
+
+fn default_port() -> u16 {
+    48765
+}
+fn default_true() -> bool {
+    true
+}
+fn default_retries() -> u32 {
+    5
+}
+fn default_extensions() -> Vec<String> {
+    DEFAULT_EXTENSIONS.iter().map(|s| (*s).to_string()).collect()
 }
 
 impl Default for AppConfig {
     fn default() -> Self {
-        let mut default_folders = Vec::new();
-        if let Some(videos) = dirs::video_dir() {
-            if videos.exists() {
-                default_folders.push(videos.to_string_lossy().to_string());
-            }
-        }
         Self {
-            watch_folders: default_folders,
+            watch_folders: detect_common_folders(),
             device_host: String::new(),
-            device_port: 48765,
+            device_port: default_port(),
             device_pin: String::new(),
             device_name: String::new(),
-            extensions: DEFAULT_EXTENSIONS.iter().map(|s| (*s).to_string()).collect(),
+            extensions: default_extensions(),
             paused: false,
             autostart: false,
-            ui_port: 48770,
-            open_dashboard_on_start: true,
             include_subdirectories: true,
-            max_retries: 5,
+            max_retries: default_retries(),
         }
     }
+}
+
+/// Scans standard Windows media locations for common clip/screenshot folders.
+pub fn detect_common_folders() -> Vec<String> {
+    let mut found = Vec::new();
+    let mut push_if_exists = |p: PathBuf| {
+        if p.exists() && p.is_dir() {
+            let s = p.to_string_lossy().to_string();
+            if !found.iter().any(|x: &String| x.eq_ignore_ascii_case(&s)) {
+                found.push(s);
+            }
+        }
+    };
+
+    if let Some(videos) = dirs::video_dir() {
+        let mut had_sub = false;
+        for sub in ["NVIDIA", "Captures", "OBS", "Radeon ReLive", "SteelSeries Moments"] {
+            let p = videos.join(sub);
+            if p.exists() && p.is_dir() {
+                push_if_exists(p);
+                had_sub = true;
+            }
+        }
+        if !had_sub {
+            push_if_exists(videos);
+        }
+    }
+    if let Some(pics) = dirs::picture_dir() {
+        push_if_exists(pics.join("Screenshots"));
+    }
+    if let Some(docs) = dirs::document_dir() {
+        push_if_exists(docs.join("ShareX").join("Screenshots"));
+    }
+    found
 }
 
 impl AppConfig {
@@ -62,16 +109,13 @@ impl AppConfig {
         if let Ok(raw) = fs::read_to_string(&path) {
             if let Ok(mut cfg) = serde_json::from_str::<AppConfig>(&raw) {
                 if cfg.device_port == 0 {
-                    cfg.device_port = 48765;
-                }
-                if cfg.ui_port == 0 {
-                    cfg.ui_port = 48770;
+                    cfg.device_port = default_port();
                 }
                 if cfg.extensions.is_empty() {
-                    cfg.extensions = DEFAULT_EXTENSIONS.iter().map(|s| (*s).to_string()).collect();
+                    cfg.extensions = default_extensions();
                 }
                 if cfg.max_retries == 0 {
-                    cfg.max_retries = 5;
+                    cfg.max_retries = default_retries();
                 }
                 return cfg;
             }
