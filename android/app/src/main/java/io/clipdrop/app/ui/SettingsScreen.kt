@@ -1,0 +1,276 @@
+package io.clipdrop.app.ui
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.clipdrop.app.data.SettingsStore
+import io.clipdrop.app.ui.theme.AccentRed
+import io.clipdrop.app.ui.theme.BorderDark
+import io.clipdrop.app.ui.theme.OkGreen
+import io.clipdrop.app.ui.theme.SurfaceDark
+import io.clipdrop.app.ui.theme.SurfaceVariantDark
+import io.clipdrop.app.ui.theme.TextMuted
+import io.clipdrop.app.ui.theme.TextPrimary
+import java.net.Inet4Address
+import java.net.NetworkInterface
+
+@Composable
+fun SettingsScreen(
+    settings: SettingsStore,
+    isRunning: Boolean,
+    onToggleService: (Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    var pin by remember { mutableStateOf(settings.pin) }
+    var deviceName by remember { mutableStateOf(settings.deviceName) }
+    var portText by remember { mutableStateOf(settings.port.toString()) }
+    val ips = remember { getLocalIpv4Addresses() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(
+            text = "Connect PC",
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold,
+            color = TextPrimary
+        )
+
+        // Service card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(SurfaceDark)
+                .border(1.dp, BorderDark, RoundedCornerShape(16.dp))
+                .padding(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(if (isRunning) OkGreen else TextMuted)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = if (isRunning) "Receiver Active" else "Receiver Stopped",
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Saves straight to DCIM/ClipDrop",
+                            fontSize = 12.sp,
+                            color = TextMuted
+                        )
+                    }
+                }
+                Switch(
+                    checked = isRunning,
+                    onCheckedChange = onToggleService,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = TextPrimary,
+                        checkedTrackColor = OkGreen
+                    )
+                )
+            }
+        }
+
+        // Pairing info card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(SurfaceDark)
+                .border(1.dp, BorderDark, RoundedCornerShape(16.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "PAIRING DETAILS",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+                color = TextMuted
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SurfaceVariantDark)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("6-Digit PIN", fontSize = 11.sp, color = TextMuted)
+                    Text(
+                        text = pin,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 4.sp,
+                        color = AccentRed
+                    )
+                }
+                IconButton(onClick = { pin = settings.regeneratePin() }) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "New PIN",
+                        tint = TextPrimary
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SurfaceVariantDark)
+                    .padding(12.dp)
+            ) {
+                Text("Local IP Address", fontSize = 11.sp, color = TextMuted)
+                if (ips.isEmpty()) {
+                    Text("Connect to Wi-Fi or VPN", color = TextPrimary, fontSize = 14.sp)
+                } else {
+                    ips.forEach { ip ->
+                        Text(
+                            text = "$ip:${settings.port}",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary
+                        )
+                    }
+                }
+            }
+        }
+
+        // Device customization
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(SurfaceDark)
+                .border(1.dp, BorderDark, RoundedCornerShape(16.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "DEVICE SETTINGS",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+                color = TextMuted
+            )
+            OutlinedTextField(
+                value = deviceName,
+                onValueChange = { deviceName = it },
+                label = { Text("Device name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = portText,
+                onValueChange = { portText = it.filter { ch -> ch.isDigit() } },
+                label = { Text("Receiver port (default 48765)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = {
+                    settings.deviceName = deviceName
+                    portText.toIntOrNull()?.takeIf { it in 1024..65535 }?.let {
+                        settings.port = it
+                    }
+                    if (isRunning) {
+                        onToggleService(false)
+                        onToggleService(true)
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Save & Restart Receiver", fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        // Battery hint
+        OutlinedButton(
+            onClick = {
+                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.BatteryChargingFull, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Battery optimization settings")
+        }
+
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+private fun getLocalIpv4Addresses(): List<String> {
+    return runCatching {
+        NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }
+            .filterIsInstance<Inet4Address>()
+            .filter { !it.isLoopbackAddress }
+            .mapNotNull { it.hostAddress }
+            .distinct()
+    }.getOrDefault(emptyList())
+}
