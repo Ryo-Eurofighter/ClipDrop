@@ -8,6 +8,7 @@ mod i18n;
 mod sender;
 mod state;
 mod tray;
+mod updater;
 mod watcher;
 
 use app::ClipDropApp;

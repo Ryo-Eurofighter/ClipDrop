@@ -33,15 +33,26 @@ jobs:
         working-directory: desktop
         run: cargo build --release
 
-      - name: Rename artifact
+      - name: Build Windows installer (Inno Setup)
         shell: pwsh
-        run: Copy-Item desktop/target/release/clipdrop.exe clipdrop-windows.exe
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          $ver = "${{ github.ref_name }}".TrimStart('v', 'V')
+          if (-not $ver -or $ver -eq "main" -or $ver -eq "master") { $ver = "1.5.0" }
+          & $iscc "/DAppVersion=$ver" "desktop\installer.iss"
+          Copy-Item desktop\target\release\clipdrop.exe clipdrop-windows.exe
+          Copy-Item desktop\dist\ClipDrop-Setup.exe ClipDrop-Setup.exe
 
-      - name: Upload Windows artifact
+      - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: clipdrop-windows
-          path: clipdrop-windows.exe
+          path: |
+            ClipDrop-Setup.exe
+            clipdrop-windows.exe
 
   build-android:
     name: Build Android App (APK)
@@ -94,6 +105,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
+            artifacts/clipdrop-windows/ClipDrop-Setup.exe
             artifacts/clipdrop-windows/clipdrop-windows.exe
             artifacts/clipdrop-android/clipdrop-android.apk
           generate_release_notes: true

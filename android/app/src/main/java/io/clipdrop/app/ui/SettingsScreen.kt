@@ -35,7 +35,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import io.clipdrop.app.BuildConfig
+import io.clipdrop.app.updater.AppUpdater
+import io.clipdrop.app.updater.UpdateInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,9 +72,14 @@ fun SettingsScreen(
 ) {
     val isRu = lang == "ru"
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var pin by remember { mutableStateOf(settings.pin) }
     var deviceName by remember { mutableStateOf(settings.deviceName) }
     var portText by remember { mutableStateOf(settings.port.toString()) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var downloadingUpdate by remember { mutableStateOf(false) }
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateStatus by remember { mutableStateOf<String?>(null) }
     val ips = remember { getLocalIpv4Addresses() }
 
     Column(
@@ -265,6 +277,77 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(if (isRu) "Сохранить и перезапустить" else "Save & Restart Receiver", fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        // Updates card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(SurfaceDark)
+                .border(1.dp, BorderDark, RoundedCornerShape(8.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = if (isRu) "Обновления (v${BuildConfig.VERSION_NAME})" else "Updates (v${BuildConfig.VERSION_NAME})",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextMuted
+            )
+            OutlinedButton(
+                enabled = !checkingUpdate && !downloadingUpdate,
+                onClick = {
+                    checkingUpdate = true
+                    updateStatus = if (isRu) "Проверяю..." else "Checking..."
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) { AppUpdater.checkForUpdate() }
+                        checkingUpdate = false
+                        res.onSuccess { info ->
+                            updateInfo = info
+                            updateStatus = if (info != null) {
+                                if (isRu) "Доступна версия v${info.version}" else "Update available: v${info.version}"
+                            } else {
+                                if (isRu) "Установлена последняя версия" else "You're on the latest version"
+                            }
+                        }.onFailure { err ->
+                            updateStatus = err.message ?: "Error"
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (isRu) "Проверить обновления" else "Check for updates")
+            }
+            updateInfo?.let { info ->
+                Button(
+                    enabled = !downloadingUpdate,
+                    onClick = {
+                        downloadingUpdate = true
+                        updateStatus = if (isRu) "Скачиваю v${info.version}..." else "Downloading v${info.version}..."
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                AppUpdater.downloadAndInstall(context, info)
+                            }
+                            downloadingUpdate = false
+                            res.onFailure { err ->
+                                updateStatus = err.message ?: "Download failed"
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (isRu) "Скачать и установить v${info.version}"
+                        else "Download & install v${info.version}",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            updateStatus?.let { msg ->
+                Text(text = msg, fontSize = 12.sp, color = TextMuted)
             }
         }
 

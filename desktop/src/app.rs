@@ -4,6 +4,7 @@ use crate::discovery::{discover_devices, DiscoveredDevice};
 use crate::i18n::{tr, Lang};
 use crate::sender::ping_device;
 use crate::state::SharedState;
+use crate::updater::{check_for_update, download_and_launch, UpdateInfo, CURRENT_VERSION};
 use eframe::egui::{
     self, Color32, Frame, Margin, RichText, Rounding, ScrollArea, Stroke, Vec2, ViewportCommand,
 };
@@ -35,6 +36,8 @@ enum Tab {
 enum BgResult {
     Devices(Vec<DiscoveredDevice>),
     Ping(Result<String, String>),
+    UpdateCheck(Result<Option<UpdateInfo>, String>),
+    UpdateLaunched(Result<(), String>),
 }
 
 pub struct ClipDropApp {
@@ -49,6 +52,9 @@ pub struct ClipDropApp {
     discovered: Vec<DiscoveredDevice>,
     scanning: bool,
     pinging: bool,
+    checking_update: bool,
+    installing_update: bool,
+    available_update: Option<UpdateInfo>,
     status_msg: Option<(String, bool)>,
     rx: mpsc::Receiver<BgResult>,
     tx: mpsc::Sender<BgResult>,
@@ -73,7 +79,7 @@ impl ClipDropApp {
         let port_text = draft.device_port.to_string();
         let (tx, rx) = mpsc::channel();
 
-        Self {
+        let mut app = Self {
             state,
             draft,
             lang,
@@ -85,12 +91,17 @@ impl ClipDropApp {
             discovered: Vec::new(),
             scanning: false,
             pinging: false,
+            checking_update: false,
+            installing_update: false,
+            available_update: None,
             status_msg: None,
             rx,
             tx,
             start_hidden,
             hidden_once: false,
-        }
+        };
+        app.start_update_check(true);
+        app
     }
 
     fn set_lang(&mut self, lang: Lang) {
@@ -244,9 +255,79 @@ impl ClipDropApp {
         });
     }
 
+    fn start_update_check(&mut self, silent: bool) {
+        if self.checking_update || self.installing_update {
+            return;
+        }
+        self.checking_update = true;
+        if !silent {
+            let m = if self.lang == Lang::Ru {
+                "Проверяю обновления..."
+            } else {
+                "Checking for updates..."
+            };
+            self.status_msg = Some((m.to_string(), true));
+        }
+        let tx = self.tx.clone();
+        let st = self.state.clone();
+        thread::spawn(move || {
+            let res = check_for_update();
+            let _ = tx.send(BgResult::UpdateCheck(res));
+            st.request_repaint();
+        });
+    }
+
+    fn start_install_update(&mut self) {
+        let Some(info) = self.available_update.clone() else {
+            return;
+        };
+        if self.installing_update {
+            return;
+        }
+        self.installing_update = true;
+        let m = if self.lang == Lang::Ru {
+            format!("Скачиваю обновление v{}...", info.version)
+        } else {
+            format!("Downloading update v{}...", info.version)
+        };
+        self.status_msg = Some((m, true));
+        let tx = self.tx.clone();
+        let st = self.state.clone();
+        thread::spawn(move || {
+            let res = download_and_launch(&info).map(|_| ());
+            let _ = tx.send(BgResult::UpdateLaunched(res));
+            st.request_repaint();
+        });
+    }
+
     fn poll_background(&mut self) {
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
+                BgResult::UpdateCheck(Ok(Some(info))) => {
+                    self.checking_update = false;
+                    let m = if self.lang == Lang::Ru {
+                        format!("Доступна новая версия: v{}", info.version)
+                    } else {
+                        format!("Update available: v{}", info.version)
+                    };
+                    self.available_update = Some(info);
+                    self.status_msg = Some((m, true));
+                }
+                BgResult::UpdateCheck(Ok(None)) => {
+                    self.checking_update = false;
+                }
+                BgResult::UpdateCheck(Err(e)) => {
+                    self.checking_update = false;
+                    self.status_msg = Some((e, false));
+                }
+                BgResult::UpdateLaunched(Ok(())) => {
+                    self.installing_update = false;
+                    self.state.request_quit();
+                }
+                BgResult::UpdateLaunched(Err(e)) => {
+                    self.installing_update = false;
+                    self.status_msg = Some((e, false));
+                }
                 BgResult::Devices(devs) => {
                     self.scanning = false;
                     let count = devs.len();
@@ -617,7 +698,50 @@ impl ClipDropApp {
             self.save_config();
         }
 
-        ui.add_space(20.0);
+        ui.add_space(16.0);
+        ui.separator();
+        ui.add_space(10.0);
+
+        ui.label(
+            RichText::new(if self.lang == Lang::Ru {
+                format!("Обновления (текущая: v{CURRENT_VERSION})")
+            } else {
+                format!("Updates (current: v{CURRENT_VERSION})")
+            })
+            .size(12.0)
+            .color(MUTED),
+        );
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let check_lbl = if self.checking_update {
+                if self.lang == Lang::Ru { "Проверка..." } else { "Checking..." }
+            } else if self.lang == Lang::Ru {
+                "Проверить обновления"
+            } else {
+                "Check for updates"
+            };
+            if ui.button(check_lbl).clicked() {
+                self.start_update_check(false);
+            }
+            if let Some(ref info) = self.available_update {
+                let install_lbl = if self.installing_update {
+                    if self.lang == Lang::Ru {
+                        "Скачиваю...".to_string()
+                    } else {
+                        "Downloading...".to_string()
+                    }
+                } else if self.lang == Lang::Ru {
+                    format!("Установить v{}", info.version)
+                } else {
+                    format!("Install v{}", info.version)
+                };
+                if primary_button(ui, &install_lbl).clicked() {
+                    self.start_install_update();
+                }
+            }
+        });
+
+        ui.add_space(16.0);
         ui.separator();
         ui.add_space(10.0);
 
@@ -742,7 +866,7 @@ impl eframe::App for ClipDropApp {
             .show(ctx, |ui| {
                 ui.add_space(4.0);
                 ui.label(RichText::new("ClipDrop").size(16.0).strong().color(TEXT));
-                ui.label(RichText::new("v1.4.0").size(11.0).color(MUTED));
+                ui.label(RichText::new(format!("v{CURRENT_VERSION}")).size(11.0).color(MUTED));
                 ui.add_space(16.0);
 
                 nav_item(ui, &mut self.tab, Tab::Folders, s.nav_folders);
