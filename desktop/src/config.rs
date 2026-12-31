@@ -28,6 +28,12 @@ pub struct AppConfig {
     pub include_subdirectories: bool,
     #[serde(default = "default_retries")]
     pub max_retries: u32,
+    #[serde(default = "default_lang")]
+    pub language: String,
+}
+
+fn default_lang() -> String {
+    "en".to_string()
 }
 
 fn default_port() -> u16 {
@@ -56,6 +62,7 @@ impl Default for AppConfig {
             autostart: false,
             include_subdirectories: true,
             max_retries: default_retries(),
+            language: default_lang(),
         }
     }
 }

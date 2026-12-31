@@ -59,8 +59,11 @@ import java.net.NetworkInterface
 fun SettingsScreen(
     settings: SettingsStore,
     isRunning: Boolean,
+    lang: String,
+    onChangeLang: (String) -> Unit,
     onToggleService: (Boolean) -> Unit
 ) {
+    val isRu = lang == "ru"
     val context = LocalContext.current
     var pin by remember { mutableStateOf(settings.pin) }
     var deviceName by remember { mutableStateOf(settings.deviceName) }
@@ -75,11 +78,27 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Connect PC",
-            fontSize = 24.sp,
+            text = if (isRu) "Подключение ПК" else "Connect PC",
+            fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             color = TextPrimary
         )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (lang == "en") {
+                Button(
+                    onClick = { onChangeLang("en") },
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentRed)
+                ) { Text("English") }
+                OutlinedButton(onClick = { onChangeLang("ru") }) { Text("Русский") }
+            } else {
+                OutlinedButton(onClick = { onChangeLang("en") }) { Text("English") }
+                Button(
+                    onClick = { onChangeLang("ru") },
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentRed)
+                ) { Text("Русский") }
+            }
+        }
 
         // Service card
         Column(
@@ -105,12 +124,16 @@ fun SettingsScreen(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = if (isRunning) "Receiver Active" else "Receiver Stopped",
+                            text = if (isRunning) {
+                                if (isRu) "Приём включён" else "Receiver Active"
+                            } else {
+                                if (isRu) "Приём остановлен" else "Receiver Stopped"
+                            },
                             fontWeight = FontWeight.SemiBold,
                             color = TextPrimary
                         )
                         Text(
-                            text = "Saves straight to DCIM/ClipDrop",
+                            text = if (isRu) "Сохраняет в DCIM/ClipDrop" else "Saves straight to DCIM/ClipDrop",
                             fontSize = 12.sp,
                             color = TextMuted
                         )
@@ -138,7 +161,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Pairing details",
+                text = if (isRu) "Данные для подключения" else "Pairing details",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = TextMuted
@@ -208,7 +231,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Device settings",
+                text = if (isRu) "Настройки устройства" else "Device settings",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = TextMuted
@@ -216,14 +239,14 @@ fun SettingsScreen(
             OutlinedTextField(
                 value = deviceName,
                 onValueChange = { deviceName = it },
-                label = { Text("Device name") },
+                label = { Text(if (isRu) "Имя устройства" else "Device name") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
                 value = portText,
                 onValueChange = { portText = it.filter { ch -> ch.isDigit() } },
-                label = { Text("Receiver port (default 48765)") },
+                label = { Text(if (isRu) "Порт приёма (48765)" else "Receiver port (default 48765)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -241,7 +264,7 @@ fun SettingsScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Save & Restart Receiver", fontWeight = FontWeight.SemiBold)
+                Text(if (isRu) "Сохранить и перезапустить" else "Save & Restart Receiver", fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -254,7 +277,7 @@ fun SettingsScreen(
         ) {
             Icon(Icons.Default.BatteryChargingFull, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Battery optimization settings")
+            Text(if (isRu) "Настройки оптимизации батареи" else "Battery optimization settings")
         }
 
         Spacer(Modifier.height(16.dp))

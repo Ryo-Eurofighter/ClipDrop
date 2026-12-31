@@ -156,7 +156,12 @@ pub mod imp {
             nid.uID = 1;
             nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
             nid.uCallbackMessage = WM_TRAYICON;
-            nid.hIcon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
+            let hicon = LoadIconW(hinstance, 1usize as *const u16);
+            nid.hIcon = if hicon.is_null() {
+                LoadIconW(std::ptr::null_mut(), IDI_APPLICATION)
+            } else {
+                hicon
+            };
 
             let tip = to_wide("ClipDrop — Double-click to open");
             let copy_len = tip.len().min(nid.szTip.len());

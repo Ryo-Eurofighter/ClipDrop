@@ -4,6 +4,7 @@ mod app;
 mod autostart;
 mod config;
 mod discovery;
+mod i18n;
 mod sender;
 mod state;
 mod tray;
@@ -13,6 +14,9 @@ use app::ClipDropApp;
 use config::AppConfig;
 use eframe::egui;
 use state::SharedState;
+use std::sync::Arc;
+
+const ICON_64_RGBA: &[u8] = include_bytes!("../assets/icon_64.rgba");
 
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
@@ -26,11 +30,18 @@ fn main() -> eframe::Result<()> {
     watcher::start_watcher_loop(state.clone());
     tray::spawn_tray_thread(state.clone());
 
+    let icon = egui::IconData {
+        rgba: ICON_64_RGBA.to_vec(),
+        width: 64,
+        height: 64,
+    };
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("ClipDrop")
-            .with_inner_size([860.0, 620.0])
-            .with_min_inner_size([680.0, 460.0]),
+            .with_inner_size([860.0, 600.0])
+            .with_min_inner_size([680.0, 460.0])
+            .with_icon(Arc::new(icon)),
         ..Default::default()
     };
 

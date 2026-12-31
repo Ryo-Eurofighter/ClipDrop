@@ -57,6 +57,8 @@ class MainActivity : ComponentActivity() {
                 var selectedTab by remember { mutableIntStateOf(0) }
                 var openClip by remember { mutableStateOf<ClipItem?>(null) }
                 var clips by remember { mutableStateOf<List<ClipItem>>(emptyList()) }
+                var lang by remember { mutableStateOf(settings.language) }
+                val isRu = lang == "ru"
 
                 val mediaVersion by MediaRepository.mediaVersion.collectAsState()
                 val isRunning by ClipDropService.isRunning.collectAsState()
@@ -85,13 +87,13 @@ class MainActivity : ComponentActivity() {
                                     selected = selectedTab == 0,
                                     onClick = { selectedTab = 0 },
                                     icon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null) },
-                                    label = { Text("Gallery") }
+                                    label = { Text(if (isRu) "Галерея" else "Gallery") }
                                 )
                                 NavigationBarItem(
                                     selected = selectedTab == 1,
                                     onClick = { selectedTab = 1 },
                                     icon = { Icon(Icons.Default.Wifi, contentDescription = null) },
-                                    label = { Text("Connect") }
+                                    label = { Text(if (isRu) "Связь" else "Connect") }
                                 )
                             }
                         }
@@ -104,6 +106,7 @@ class MainActivity : ComponentActivity() {
                             when (selectedTab) {
                                 0 -> GalleryScreen(
                                     clips = clips,
+                                    lang = lang,
                                     onRefresh = { MediaRepository.notifyChanged() },
                                     onOpenClip = { openClip = it },
                                     onClearAll = { MediaRepository.deleteAll(this@MainActivity) }
@@ -111,6 +114,11 @@ class MainActivity : ComponentActivity() {
                                 1 -> SettingsScreen(
                                     settings = settings,
                                     isRunning = isRunning,
+                                    lang = lang,
+                                    onChangeLang = { next ->
+                                        settings.language = next
+                                        lang = next
+                                    },
                                     onToggleService = { enable ->
                                         if (enable) ClipDropService.start(this@MainActivity)
                                         else ClipDropService.stop(this@MainActivity)

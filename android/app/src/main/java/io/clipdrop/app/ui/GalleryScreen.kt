@@ -63,10 +63,12 @@ enum class MediaFilter(val label: String) {
 @Composable
 fun GalleryScreen(
     clips: List<ClipItem>,
+    lang: String,
     onRefresh: () -> Unit,
     onOpenClip: (ClipItem) -> Unit,
     onClearAll: () -> Unit
 ) {
+    val isRu = lang == "ru"
     var filter by remember { mutableStateOf(MediaFilter.ALL) }
     var showConfirmClear by remember { mutableStateOf(false) }
 
@@ -96,7 +98,7 @@ fun GalleryScreen(
                     color = TextPrimary
                 )
                 Text(
-                    text = "${clips.size} items · ${formatSize(totalBytes)}",
+                    text = if (isRu) "${clips.size} файлов · ${formatSize(totalBytes)}" else "${clips.size} items · ${formatSize(totalBytes)}",
                     fontSize = 12.sp,
                     color = TextMuted
                 )
@@ -127,7 +129,15 @@ fun GalleryScreen(
                 FilterChip(
                     selected = filter == f,
                     onClick = { filter = f },
-                    label = { Text(f.label) },
+                    label = {
+                        Text(
+                            when (f) {
+                                MediaFilter.ALL -> if (isRu) "Все" else "All"
+                                MediaFilter.VIDEOS -> if (isRu) "Видео" else "Videos"
+                                MediaFilter.PHOTOS -> if (isRu) "Фото" else "Photos"
+                            }
+                        )
+                    },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = AccentRed.copy(alpha = 0.2f),
                         selectedLabelColor = AccentRed,
@@ -149,14 +159,14 @@ fun GalleryScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "No clips yet",
+                        text = if (isRu) "Пока пусто" else "No clips yet",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = TextPrimary
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Turn on Receiver in the Connect tab and send a clip from ClipDrop on Windows.",
+                        text = if (isRu) "Включи приём на вкладке «Связь» и отправь клип с ПК." else "Turn on Receiver in the Connect tab and send a clip from ClipDrop on Windows.",
                         fontSize = 13.sp,
                         color = TextMuted
                     )
@@ -181,10 +191,11 @@ fun GalleryScreen(
         AlertDialog(
             onDismissRequest = { showConfirmClear = false },
             containerColor = SurfaceVariantDark,
-            title = { Text("Clear DCIM/ClipDrop?", color = TextPrimary) },
+            title = { Text(if (isRu) "Очистить DCIM/ClipDrop?" else "Clear DCIM/ClipDrop?", color = TextPrimary) },
             text = {
                 Text(
-                    "This deletes all ${clips.size} received clips and screenshots (${formatSize(totalBytes)}) from your phone.",
+                    if (isRu) "Удалить все ${clips.size} файлов (${formatSize(totalBytes)}) с телефона?"
+                    else "This deletes all ${clips.size} received clips and screenshots (${formatSize(totalBytes)}) from your phone.",
                     color = TextMuted
                 )
             },
@@ -195,12 +206,12 @@ fun GalleryScreen(
                         onClearAll()
                     }
                 ) {
-                    Text("Delete All", color = DangerRed, fontWeight = FontWeight.Bold)
+                    Text(if (isRu) "Удалить всё" else "Delete All", color = DangerRed, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showConfirmClear = false }) {
-                    Text("Cancel", color = TextPrimary)
+                    Text(if (isRu) "Отмена" else "Cancel", color = TextPrimary)
                 }
             }
         )

@@ -39,6 +39,12 @@ class SettingsStore(context: Context) {
         }
         set(value) = prefs.edit().putString("pin", value.trim()).apply()
 
+    var language: String
+        get() = prefs.getString("language", null)
+            ?.takeIf { it == "en" || it == "ru" }
+            ?: if (java.util.Locale.getDefault().language.lowercase().startsWith("ru")) "ru" else "en"
+        set(value) = prefs.edit().putString("language", value).apply()
+
     fun regeneratePin(): String {
         val p = generatePin()
         pin = p

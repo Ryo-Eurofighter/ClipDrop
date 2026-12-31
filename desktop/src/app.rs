@@ -1,6 +1,7 @@
 use crate::autostart::set_autostart;
 use crate::config::{detect_common_folders, AppConfig};
 use crate::discovery::{discover_devices, DiscoveredDevice};
+use crate::i18n::{tr, Lang};
 use crate::sender::ping_device;
 use crate::state::SharedState;
 use eframe::egui::{
@@ -12,7 +13,6 @@ use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::Duration;
 
-// Muted graphite desktop palette (no neon / pure-black SaaS look)
 const BG: Color32 = Color32::from_rgb(24, 25, 28);
 const SIDEBAR: Color32 = Color32::from_rgb(20, 21, 24);
 const PANEL: Color32 = Color32::from_rgb(32, 34, 38);
@@ -41,6 +41,7 @@ enum BgResult {
 pub struct ClipDropApp {
     state: Arc<SharedState>,
     draft: AppConfig,
+    lang: Lang,
     tab: Tab,
     extensions_text: String,
     port_text: String,
@@ -68,6 +69,7 @@ impl ClipDropApp {
         }
 
         let draft = state.config.lock().map(|c| c.clone()).unwrap_or_default();
+        let lang = Lang::from_code(&draft.language);
         let extensions_text = draft.extensions.join(", ");
         let port_text = draft.device_port.to_string();
         let (tx, rx) = mpsc::channel();
@@ -75,6 +77,7 @@ impl ClipDropApp {
         Self {
             state,
             draft,
+            lang,
             tab: Tab::Folders,
             extensions_text,
             port_text,
@@ -91,11 +94,21 @@ impl ClipDropApp {
         }
     }
 
+    fn set_lang(&mut self, lang: Lang) {
+        self.lang = lang;
+        self.draft.language = lang.code().to_string();
+        let _ = self.draft.save();
+        if let Ok(mut cfg) = self.state.config.lock() {
+            cfg.language = self.draft.language.clone();
+        }
+    }
+
     fn save_config(&mut self) {
         self.draft.device_host = self.draft.device_host.trim().to_string();
         self.draft.device_pin = self.draft.device_pin.trim().to_string();
         self.draft.device_name = self.draft.device_name.trim().to_string();
         self.draft.device_port = self.port_text.trim().parse::<u16>().unwrap_or(48765);
+        self.draft.language = self.lang.code().to_string();
         self.draft.extensions = self
             .extensions_text
             .split(',')
@@ -113,7 +126,12 @@ impl ClipDropApp {
                     *cfg = self.draft.clone();
                 }
                 self.state.bump_watcher();
-                self.status_msg = Some(("Saved.".to_string(), true));
+                let msg = if self.lang == Lang::Ru {
+                    "Сохранено."
+                } else {
+                    "Saved."
+                };
+                self.status_msg = Some((msg.to_string(), true));
             }
             Err(e) => {
                 self.status_msg = Some((format!("Save failed: {e}"), false));
@@ -139,10 +157,12 @@ impl ClipDropApp {
     }
 
     fn pick_multiple_folders(&mut self) {
-        if let Some(paths) = rfd::FileDialog::new()
-            .set_title("Choose folders to watch")
-            .pick_folders()
-        {
+        let title = if self.lang == Lang::Ru {
+            "Выбери папки для отслеживания"
+        } else {
+            "Choose folders to watch"
+        };
+        if let Some(paths) = rfd::FileDialog::new().set_title(title).pick_folders() {
             let mut added = 0;
             for p in paths {
                 if self.add_folder_unique(p.to_string_lossy().to_string()) {
@@ -151,7 +171,12 @@ impl ClipDropApp {
             }
             if added > 0 {
                 self.save_config();
-                self.status_msg = Some((format!("Added {added} folder(s)."), true));
+                let msg = if self.lang == Lang::Ru {
+                    format!("Добавлено папок: {added}")
+                } else {
+                    format!("Added {added} folder(s).")
+                };
+                self.status_msg = Some((msg, true));
             }
         }
     }
@@ -166,9 +191,19 @@ impl ClipDropApp {
         }
         if added > 0 {
             self.save_config();
-            self.status_msg = Some((format!("Found and added {added} folder(s)."), true));
+            let msg = if self.lang == Lang::Ru {
+                format!("Найдено и добавлено: {added}")
+            } else {
+                format!("Found and added {added} folder(s).")
+            };
+            self.status_msg = Some((msg, true));
         } else {
-            self.status_msg = Some(("No new default folders found.".to_string(), true));
+            let msg = if self.lang == Lang::Ru {
+                "Новых стандартных папок не найдено."
+            } else {
+                "No new default folders found."
+            };
+            self.status_msg = Some((msg.to_string(), true));
         }
     }
 
@@ -178,7 +213,12 @@ impl ClipDropApp {
         }
         self.scanning = true;
         self.discovered.clear();
-        self.status_msg = Some(("Scanning local network...".to_string(), true));
+        let msg = if self.lang == Lang::Ru {
+            "Сканирую локальную сеть..."
+        } else {
+            "Scanning local network..."
+        };
+        self.status_msg = Some((msg.to_string(), true));
         let tx = self.tx.clone();
         let st = self.state.clone();
         thread::spawn(move || {
@@ -212,41 +252,65 @@ impl ClipDropApp {
                     let count = devs.len();
                     self.discovered = devs;
                     self.status_msg = if count == 0 {
-                        Some(("No devices responded on LAN.".to_string(), false))
+                        Some((
+                            if self.lang == Lang::Ru {
+                                "В сети ничего не найдено."
+                            } else {
+                                "No devices responded on LAN."
+                            }
+                            .to_string(),
+                            false,
+                        ))
                     } else {
-                        Some((format!("Found {count} device(s)."), true))
+                        Some((
+                            if self.lang == Lang::Ru {
+                                format!("Найдено устройств: {count}")
+                            } else {
+                                format!("Found {count} device(s).")
+                            },
+                            true,
+                        ))
                     };
                 }
                 BgResult::Ping(Ok(name)) => {
                     self.pinging = false;
-                    self.status_msg = Some((format!("Connected: {name}"), true));
+                    let m = if self.lang == Lang::Ru {
+                        format!("На связи: {name}")
+                    } else {
+                        format!("Connected: {name}")
+                    };
+                    self.status_msg = Some((m, true));
                 }
                 BgResult::Ping(Err(e)) => {
                     self.pinging = false;
-                    self.status_msg = Some((format!("Unreachable: {e}"), false));
+                    let m = if self.lang == Lang::Ru {
+                        format!("Нет связи: {e}")
+                    } else {
+                        format!("Unreachable: {e}")
+                    };
+                    self.status_msg = Some((m, false));
                 }
             }
         }
     }
 
     fn draw_folders(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Watched folders").size(16.0).strong().color(TEXT));
-        ui.label(
-            RichText::new("New clips and screenshots in these folders are sent to your phone automatically.")
-                .size(12.0)
-                .color(MUTED),
-        );
+        let s = tr(self.lang);
+        ui.label(RichText::new(s.folders_title).size(16.0).strong().color(TEXT));
+        ui.label(RichText::new(s.folders_desc).size(12.0).color(MUTED));
         ui.add_space(12.0);
 
         ui.horizontal(|ui| {
-            if primary_button(ui, "Add folders...").clicked() {
+            if primary_button(ui, s.add_folders).clicked() {
                 self.pick_multiple_folders();
             }
-            if ui.button("Auto-detect").clicked() {
+            if ui.button(s.auto_detect).clicked() {
                 self.auto_detect_folders();
             }
             if !self.selected_folders.is_empty()
-                && ui.button(format!("Remove selected ({})", self.selected_folders.len())).clicked()
+                && ui
+                    .button(format!("{} ({})", s.remove_selected, self.selected_folders.len()))
+                    .clicked()
             {
                 let mut idx: Vec<usize> = self.selected_folders.drain().collect();
                 idx.sort_unstable_by(|a, b| b.cmp(a));
@@ -273,16 +337,8 @@ impl ClipDropApp {
                 if self.draft.watch_folders.is_empty() {
                     ui.add_space(64.0);
                     ui.vertical_centered(|ui| {
-                        ui.label(
-                            RichText::new("No folders added yet.")
-                                .size(12.5)
-                                .color(MUTED),
-                        );
-                        ui.label(
-                            RichText::new("Click \"Add folders...\" to select NVIDIA, OBS, ShareX, etc.")
-                                .size(11.5)
-                                .color(MUTED),
-                        );
+                        ui.label(RichText::new(s.no_folders).size(12.5).color(MUTED));
+                        ui.label(RichText::new(s.no_folders_hint).size(11.5).color(MUTED));
                     });
                 } else {
                     let mut remove_single: Option<usize> = None;
@@ -301,7 +357,7 @@ impl ClipDropApp {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        if ui.small_button("Remove").clicked() {
+                                        if ui.small_button(s.remove).clicked() {
                                             remove_single = Some(i);
                                         }
                                     },
@@ -324,10 +380,10 @@ impl ClipDropApp {
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.new_folder_text)
-                    .hint_text("Paste folder path manually...")
-                    .desired_width(ui.available_width() - 62.0),
+                    .hint_text(s.paste_path_hint)
+                    .desired_width(ui.available_width() - 80.0),
             );
-            if ui.button("Add").clicked() {
+            if ui.button(s.add).clicked() {
                 let p = std::mem::take(&mut self.new_folder_text);
                 if self.add_folder_unique(p) {
                     self.save_config();
@@ -339,29 +395,25 @@ impl ClipDropApp {
         ui.separator();
         ui.add_space(10.0);
 
-        ui.checkbox(&mut self.draft.include_subdirectories, "Watch subfolders");
+        ui.checkbox(&mut self.draft.include_subdirectories, s.watch_subfolders);
         ui.add_space(6.0);
-        ui.label(RichText::new("File extensions").size(12.0).color(MUTED));
+        ui.label(RichText::new(s.extensions).size(12.0).color(MUTED));
         ui.add(
-            egui::TextEdit::singleline(&mut self.extensions_text)
-                .desired_width(f32::INFINITY),
+            egui::TextEdit::singleline(&mut self.extensions_text).desired_width(f32::INFINITY),
         );
     }
 
     fn draw_device(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Target phone").size(16.0).strong().color(TEXT));
-        ui.label(
-            RichText::new("Open ClipDrop on Android, enable Receiver, and enter the IP and PIN shown there.")
-                .size(12.0)
-                .color(MUTED),
-        );
+        let s = tr(self.lang);
+        ui.label(RichText::new(s.device_title).size(16.0).strong().color(TEXT));
+        ui.label(RichText::new(s.device_desc).size(12.0).color(MUTED));
         ui.add_space(14.0);
 
         egui::Grid::new("device_form")
             .num_columns(2)
             .spacing([14.0, 10.0])
             .show(ui, |ui| {
-                ui.label(RichText::new("IP address").color(MUTED));
+                ui.label(RichText::new(s.ip_address).color(MUTED));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.draft.device_host)
                         .hint_text("192.168.1.42")
@@ -369,14 +421,13 @@ impl ClipDropApp {
                 );
                 ui.end_row();
 
-                ui.label(RichText::new("Port").color(MUTED));
+                ui.label(RichText::new(s.port).color(MUTED));
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.port_text)
-                        .desired_width(100.0),
+                    egui::TextEdit::singleline(&mut self.port_text).desired_width(100.0),
                 );
                 ui.end_row();
 
-                ui.label(RichText::new("6-digit PIN").color(MUTED));
+                ui.label(RichText::new(s.pin_label).color(MUTED));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.draft.device_pin)
                         .hint_text("482910")
@@ -384,10 +435,10 @@ impl ClipDropApp {
                 );
                 ui.end_row();
 
-                ui.label(RichText::new("Label").color(MUTED));
+                ui.label(RichText::new(s.label_field).color(MUTED));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.draft.device_name)
-                        .hint_text("Optional name")
+                        .hint_text(s.label_hint)
                         .desired_width(240.0),
                 );
                 ui.end_row();
@@ -395,22 +446,22 @@ impl ClipDropApp {
 
         ui.add_space(14.0);
         ui.horizontal(|ui| {
-            let scan_lbl = if self.scanning { "Scanning..." } else { "Scan network" };
+            let scan_lbl = if self.scanning { s.scanning } else { s.scan_network };
             if ui.button(scan_lbl).clicked() {
                 self.start_scan();
             }
-            let ping_lbl = if self.pinging { "Checking..." } else { "Test connection" };
+            let ping_lbl = if self.pinging { s.checking } else { s.test_connection };
             if ui.button(ping_lbl).clicked() {
                 self.start_ping();
             }
-            if primary_button(ui, "Save").clicked() {
+            if primary_button(ui, s.save).clicked() {
                 self.save_config();
             }
         });
 
         if !self.discovered.is_empty() {
             ui.add_space(16.0);
-            ui.label(RichText::new("Found on network").size(12.0).strong().color(MUTED));
+            ui.label(RichText::new(s.found_on_network).size(12.0).strong().color(MUTED));
             ui.add_space(6.0);
             let mut picked: Option<DiscoveredDevice> = None;
             Frame::none()
@@ -431,7 +482,7 @@ impl ClipDropApp {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if ui.small_button("Use").clicked() {
+                                    if ui.small_button(s.use_btn).clicked() {
                                         picked = Some(d.clone());
                                     }
                                 },
@@ -447,23 +498,26 @@ impl ClipDropApp {
                 self.draft.device_port = d.port;
                 self.port_text = d.port.to_string();
                 self.draft.device_name = d.name.clone();
-                self.status_msg = Some((
-                    format!("Selected {}. Enter PIN and click Save.", d.name),
-                    true,
-                ));
+                let m = if self.lang == Lang::Ru {
+                    format!("Выбран {}. Впиши PIN и нажми «Сохранить».", d.name)
+                } else {
+                    format!("Selected {}. Enter PIN and click Save.", d.name)
+                };
+                self.status_msg = Some((m, true));
             }
         }
     }
 
     fn draw_activity(&mut self, ui: &mut egui::Ui) {
+        let s = tr(self.lang);
         let sent = self.state.total_sent.load(Ordering::Relaxed);
         let failed = self.state.total_failed.load(Ordering::Relaxed);
 
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Transfer log").size(16.0).strong().color(TEXT));
+            ui.label(RichText::new(s.activity_title).size(16.0).strong().color(TEXT));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
-                    RichText::new(format!("{sent} sent  ·  {failed} failed"))
+                    RichText::new(format!("{sent} {}  ·  {failed} {}", s.sent_word, s.failed_word))
                         .size(12.0)
                         .color(MUTED),
                 );
@@ -489,28 +543,19 @@ impl ClipDropApp {
                 if history.is_empty() {
                     ui.add_space(120.0);
                     ui.vertical_centered(|ui| {
-                        ui.label(RichText::new("Nothing sent yet.").color(MUTED));
+                        ui.label(RichText::new(s.nothing_sent).color(MUTED));
                     });
                 } else {
                     ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
                         for (i, item) in history.iter().enumerate() {
                             ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(&item.timestamp)
-                                        .size(11.5)
-                                        .color(MUTED),
-                                );
+                                ui.label(RichText::new(&item.timestamp).size(11.5).color(MUTED));
                                 let (st_txt, st_col) = if item.ok {
                                     ("OK", OK)
                                 } else {
                                     ("ERR", ERR)
                                 };
-                                ui.label(
-                                    RichText::new(st_txt)
-                                        .size(11.0)
-                                        .strong()
-                                        .color(st_col),
-                                );
+                                ui.label(RichText::new(st_txt).size(11.0).strong().color(st_col));
                                 ui.label(RichText::new(&item.filename).size(12.5).color(TEXT));
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
@@ -538,18 +583,37 @@ impl ClipDropApp {
     }
 
     fn draw_general(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("General").size(16.0).strong().color(TEXT));
+        let s = tr(self.lang);
+        ui.label(RichText::new(s.general_title).size(16.0).strong().color(TEXT));
         ui.add_space(14.0);
 
-        ui.checkbox(
-            &mut self.draft.autostart,
-            "Start ClipDrop with Windows (minimized to tray)",
-        );
+        ui.label(RichText::new(s.language).size(12.0).color(MUTED));
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            for candidate in [Lang::En, Lang::Ru] {
+                let selected = self.lang == candidate;
+                let btn = egui::Button::new(
+                    RichText::new(candidate.label()).color(if selected {
+                        Color32::WHITE
+                    } else {
+                        TEXT
+                    }),
+                )
+                .fill(if selected { ACCENT } else { PANEL })
+                .rounding(Rounding::same(4.0));
+                if ui.add(btn).clicked() {
+                    self.set_lang(candidate);
+                }
+            }
+        });
+
+        ui.add_space(14.0);
+        ui.checkbox(&mut self.draft.autostart, s.autostart_label);
         ui.add_space(6.0);
-        ui.checkbox(&mut self.draft.paused, "Pause folder watching");
+        ui.checkbox(&mut self.draft.paused, s.pause_watching_label);
 
         ui.add_space(14.0);
-        if primary_button(ui, "Apply & Save").clicked() {
+        if primary_button(ui, s.apply_save).clicked() {
             self.save_config();
         }
 
@@ -557,18 +621,14 @@ impl ClipDropApp {
         ui.separator();
         ui.add_space(10.0);
 
-        ui.label(RichText::new("Config file").size(12.0).color(MUTED));
+        ui.label(RichText::new(s.config_file).size(12.0).color(MUTED));
         ui.label(
             RichText::new(AppConfig::config_path().to_string_lossy().to_string())
                 .size(11.5)
                 .color(TEXT),
         );
         ui.add_space(8.0);
-        ui.label(
-            RichText::new("Closing this window hides ClipDrop to the system tray. Right-click the tray icon to quit.")
-                .size(11.5)
-                .color(MUTED),
-        );
+        ui.label(RichText::new(s.tray_hint).size(11.5).color(MUTED));
     }
 }
 
@@ -605,8 +665,9 @@ impl eframe::App for ClipDropApp {
         }
 
         self.poll_background();
+        let s = tr(self.lang);
 
-        // Bottom status bar (classic native desktop app feel)
+        // Bottom status bar
         egui::TopBottomPanel::bottom("status_bar")
             .frame(
                 Frame::none()
@@ -617,12 +678,26 @@ impl eframe::App for ClipDropApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     let active = self.state.active_file.lock().ok().and_then(|a| a.clone());
-                    let (dot_col, state_txt) = if active.is_some() {
-                        (ACCENT, format!("Sending {}...", active.unwrap()))
+                    let (dot_col, state_txt) = if let Some(ref f) = active {
+                        (
+                            ACCENT,
+                            if self.lang == Lang::Ru {
+                                format!("Отправляю {f}...")
+                            } else {
+                                format!("Sending {f}...")
+                            },
+                        )
                     } else if self.draft.paused {
-                        (WARN, "Paused".to_string())
+                        (WARN, s.paused.to_string())
                     } else {
-                        (OK, format!("Watching {} folder(s)", self.draft.watch_folders.len()))
+                        (
+                            OK,
+                            if self.lang == Lang::Ru {
+                                format!("Папок: {}", self.draft.watch_folders.len())
+                            } else {
+                                format!("Watching {} folder(s)", self.draft.watch_folders.len())
+                            },
+                        )
                     };
 
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
@@ -641,12 +716,12 @@ impl eframe::App for ClipDropApp {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let sent = self.state.total_sent.load(Ordering::Relaxed);
                         let target = if self.draft.device_host.is_empty() {
-                            "No device set".to_string()
+                            s.no_device_set.to_string()
                         } else {
                             format!("{}:{}", self.draft.device_host, self.port_text)
                         };
                         ui.label(
-                            RichText::new(format!("{target}  |  {sent} sent"))
+                            RichText::new(format!("{target}  |  {sent} {}", s.sent_word))
                                 .size(11.5)
                                 .color(MUTED),
                         );
@@ -667,17 +742,32 @@ impl eframe::App for ClipDropApp {
             .show(ctx, |ui| {
                 ui.add_space(4.0);
                 ui.label(RichText::new("ClipDrop").size(16.0).strong().color(TEXT));
-                ui.label(RichText::new("v1.2.0").size(11.0).color(MUTED));
+                ui.label(RichText::new("v1.3.0").size(11.0).color(MUTED));
                 ui.add_space(16.0);
 
-                nav_item(ui, &mut self.tab, Tab::Folders, "Folders");
-                nav_item(ui, &mut self.tab, Tab::Device, "Device");
-                nav_item(ui, &mut self.tab, Tab::Activity, "Activity");
-                nav_item(ui, &mut self.tab, Tab::General, "General");
+                nav_item(ui, &mut self.tab, Tab::Folders, s.nav_folders);
+                nav_item(ui, &mut self.tab, Tab::Device, s.nav_device);
+                nav_item(ui, &mut self.tab, Tab::Activity, s.nav_activity);
+                nav_item(ui, &mut self.tab, Tab::General, s.nav_general);
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                     ui.add_space(4.0);
-                    let pause_lbl = if self.draft.paused { "Resume" } else { "Pause" };
+                    ui.horizontal(|ui| {
+                        if ui
+                            .selectable_label(self.lang == Lang::En, "EN")
+                            .clicked()
+                        {
+                            self.set_lang(Lang::En);
+                        }
+                        if ui
+                            .selectable_label(self.lang == Lang::Ru, "RU")
+                            .clicked()
+                        {
+                            self.set_lang(Lang::Ru);
+                        }
+                    });
+                    ui.add_space(6.0);
+                    let pause_lbl = if self.draft.paused { s.resume } else { s.pause };
                     if ui
                         .add_sized([ui.available_width(), 28.0], egui::Button::new(pause_lbl))
                         .clicked()
@@ -692,7 +782,7 @@ impl eframe::App for ClipDropApp {
                     if ui
                         .add_sized(
                             [ui.available_width(), 28.0],
-                            egui::Button::new(RichText::new("Save").color(Color32::WHITE))
+                            egui::Button::new(RichText::new(s.save).color(Color32::WHITE))
                                 .fill(ACCENT),
                         )
                         .clicked()
@@ -702,7 +792,6 @@ impl eframe::App for ClipDropApp {
                 });
             });
 
-        // Main content area
         egui::CentralPanel::default()
             .frame(Frame::none().fill(BG).inner_margin(Margin::same(20.0)))
             .show(ctx, |ui| match self.tab {
