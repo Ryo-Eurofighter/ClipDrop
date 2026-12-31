@@ -41,7 +41,7 @@ class ClipDropService : Service() {
             }.also { it.start() }
         }
         if (discovery == null) {
-            discovery = DiscoveryResponder(settings).also { it.start() }
+            discovery = DiscoveryResponder(this, settings).also { it.start() }
         }
 
         _isRunning.value = true

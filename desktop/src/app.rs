@@ -11,7 +11,6 @@ use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Arc};
 use std::thread;
-use std::time::Duration;
 
 const BG: Color32 = Color32::from_rgb(24, 25, 28);
 const SIDEBAR: Color32 = Color32::from_rgb(20, 21, 24);
@@ -221,8 +220,9 @@ impl ClipDropApp {
         self.status_msg = Some((msg.to_string(), true));
         let tx = self.tx.clone();
         let st = self.state.clone();
+        let port = self.port_text.trim().parse::<u16>().unwrap_or(48765);
         thread::spawn(move || {
-            let devices = discover_devices(Duration::from_millis(1600));
+            let devices = discover_devices(port);
             let _ = tx.send(BgResult::Devices(devices));
             st.request_repaint();
         });
@@ -475,7 +475,7 @@ impl ClipDropApp {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(&d.name).strong().color(TEXT));
                             ui.label(
-                                RichText::new(format!("{}:{}", d.host, d.port))
+                                RichText::new(format!("{}:{}  [{}]", d.host, d.port, d.via))
                                     .size(12.0)
                                     .color(MUTED),
                             );
@@ -742,7 +742,7 @@ impl eframe::App for ClipDropApp {
             .show(ctx, |ui| {
                 ui.add_space(4.0);
                 ui.label(RichText::new("ClipDrop").size(16.0).strong().color(TEXT));
-                ui.label(RichText::new("v1.3.0").size(11.0).color(MUTED));
+                ui.label(RichText::new("v1.4.0").size(11.0).color(MUTED));
                 ui.add_space(16.0);
 
                 nav_item(ui, &mut self.tab, Tab::Folders, s.nav_folders);

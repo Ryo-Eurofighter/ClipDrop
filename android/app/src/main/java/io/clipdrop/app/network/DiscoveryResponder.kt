@@ -1,5 +1,7 @@
 package io.clipdrop.app.network
 
+import android.content.Context
+import android.net.wifi.WifiManager
 import io.clipdrop.app.data.SettingsStore
 import org.json.JSONObject
 import java.net.DatagramPacket
@@ -7,17 +9,30 @@ import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicBoolean
 
-class DiscoveryResponder(private val settings: SettingsStore) {
+class DiscoveryResponder(
+    private val context: Context,
+    private val settings: SettingsStore
+) {
     private val running = AtomicBoolean(false)
     private var socket: DatagramSocket? = null
-    private var thread: Thread? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
-        thread = Thread {
+
+        runCatching {
+            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            multicastLock = wm?.createMulticastLock("clipdrop_discovery")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }
+
+        Thread {
             try {
                 val sock = DatagramSocket(null).apply {
                     reuseAddress = true
+                    broadcast = true
                     bind(InetSocketAddress(DISCOVERY_PORT))
                 }
                 socket = sock
@@ -49,6 +64,7 @@ class DiscoveryResponder(private val settings: SettingsStore) {
             } catch (_: Throwable) {
                 // Socket closed on stop()
             } finally {
+                releaseLock()
                 running.set(false)
             }
         }.apply {
@@ -62,7 +78,16 @@ class DiscoveryResponder(private val settings: SettingsStore) {
         running.set(false)
         runCatching { socket?.close() }
         socket = null
-        thread = null
+        releaseLock()
+    }
+
+    private fun releaseLock() {
+        runCatching {
+            if (multicastLock?.isHeld == true) {
+                multicastLock?.release()
+            }
+        }
+        multicastLock = null
     }
 
     companion object {
